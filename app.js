@@ -318,7 +318,6 @@
     if (on("automations")) stats.push(["Automations", String(load("routines", []).filter(function (r) { return r.on; }).length), "Enabled routines"]);
     if (on("notifications")) stats.push(["Notifications", String(unreadCount()), "Unread"]);
 
-    var upcoming = b.filter(function (x) { return !x.paid; }).sort(function (a, c) { return String(a.due).localeCompare(String(c.due)); }).slice(0, 4);
     var nextMaint = m.filter(function (x) { return !x.done; }).sort(function (a, c) { return String(a.due).localeCompare(String(c.due)); }).slice(0, 4);
 
     var statsHtml = stats.length ? '<div class="grid g4">' + stats.map(function (s) {
@@ -327,16 +326,13 @@
     var quick = '<section class="card"><h2>Quick controls</h2><div class="chips">' +
       ["Lock all doors", "Turn off all lights", "Activate security", "Home", "Away", "Sleep"].map(function (c) { return '<button class="chip" type="button" data-quick="' + esc(c) + '">' + esc(c) + "</button>"; }).join("") +
       '</div><p class="muted small" class="mt12">Commands are sent only to a linked integration. Nothing is marked successful unless that integration confirms it.</p></section>';
-    var billsCard = !on("bills") ? "" : '<section class="card"><h2>Upcoming bills</h2>' + (upcoming.length ? '<div class="list">' + upcoming.map(function (x) {
-      return '<div class="row"><span class="grow">' + esc(x.provider || x.nickname || x.category) + '</span><span class="right">' + money(x.amount) + " &middot; " + esc(x.due) + (isOverdue(x) ? ' <span class="badge overdue">Overdue</span>' : "") + "</span></div>";
-    }).join("") + "</div>" : '<p class="empty">No upcoming bills.</p>') + "</section>";
     var maintCard = !on("maintenance") ? "" : '<section class="card"><h2>Maintenance</h2>' + (nextMaint.length ? '<div class="list">' + nextMaint.map(function (x) {
       return '<div class="row"><span class="grow">' + esc(x.title) + '</span><span class="right">' + esc(x.due) + "</span></div>";
     }).join("") + "</div>" : '<p class="empty">No maintenance scheduled.</p>') + "</section>";
 
     return '<div class="overview">' + statsHtml + quick +
       (LIVE.nestConnected && nestThermostats().length ? '<section class="card"><h2>Climate</h2>' + thermostatsBlock() + "</section>" : "") +
-      '<div class="overview-bottom"><div class="overview-lists">' + billsCard + maintCard + "</div>" + truckCard() + "</div></div>";
+      '<div class="overview-bottom"><div class="overview-lists">' + maintCard + "</div>" + truckCard() + "</div></div>";
   };
 
   VIEWS.security = function () {
