@@ -505,6 +505,19 @@
       }).join("") + "</ul>" : '<p class="hb-history-empty">No 2026 history added yet.</p>') + "</details>";
   }
 
+  function hbBreakdown(b) {
+    var rows = Array.isArray(b.breakdown) ? b.breakdown.filter(function (e) { return e && typeof e === "object"; }) : [];
+    if (!rows.length) return "";
+    return '<div class="hb-breakdown">' +
+      (b.breakdownTitle ? '<div class="hb-bd-title">' + esc(b.breakdownTitle) + "</div>" : "") +
+      '<ul class="hb-bd-list">' + rows.map(function (e) {
+        var amt = typeof e.amount === "number" ? money(e.amount) : String(e.amount || "");
+        return '<li><span class="hb-bd-label">' + esc(e.label || "") + '</span><span class="hb-bd-right">' +
+          (amt ? '<span class="hb-bd-amt">' + esc(amt) + "</span>" : "") +
+          (e.sublabel ? '<span class="hb-bd-sub">' + esc(e.sublabel) + "</span>" : "") + "</span></li>";
+      }).join("") + "</ul></div>";
+  }
+
   function hbCard(b) {
     var url = hbSafeUrl(b.portalUrl);
     var meta = [];
@@ -522,6 +535,7 @@
       (meta.length ? '<dl class="hb-meta">' + meta.map(function (m) { return "<div><dt>" + esc(m[0]) + "</dt><dd>" + esc(m[1]) + "</dd></div>"; }).join("") + "</dl>" : "") +
       (b.note ? '<p class="hb-note">' + esc(b.note) + "</p>" : "") +
       (synced ? '<div class="hb-synced">Updated ' + esc(synced) + "</div>" : "") +
+      hbBreakdown(b) +
       hbHistory(b) +
       '<div class="hb-actions">' +
       (url ? '<a class="btn sm hb-portal" href="' + esc(url) + '" target="_blank" rel="noopener">Open Portal</a>' : "") +
