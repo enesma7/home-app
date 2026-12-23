@@ -235,11 +235,8 @@
   function unreadCount() { return load("notifications", []).filter(function (n) { return !n.read; }).length; }
 
   function renderPills() {
-    var n = unreadCount();
-    var html = (n ? '<button class="pill alert" type="button" data-go="settings">' + n + " unread</button>" : "") +
-      '<span class="pill">' + esc(load("mode", "Home")) + " mode</span>";
-    $("#topbar").innerHTML = html + '<span class="spacer"></span>';
-    $("#top-pills-mobile").innerHTML = html;
+    $("#topbar").innerHTML = '<span class="spacer"></span>';
+    $("#top-pills-mobile").innerHTML = "";
   }
 
   function renderNav() {
@@ -313,10 +310,17 @@
       if (LIVE.nestConnected && th0 && th0.ambientTempF != null) stats.push(["Climate", fmtF(th0.ambientTempF), esc(deviceTitle(th0)) + " · " + esc(modeLabel(th0.mode))]);
       else stats.push(["Climate", "&mdash;", LIVE.nestConnected ? "Nest reported no thermostat reading." : "No Nest thermostat reading is available."]);
     }
-    if (on("devices")) stats.push(["Devices", "0", "0 of " + INTEGRATIONS.length + " manufacturer accounts linked."]);
-    if (on("connectivity")) stats.push(["This browser", navigator.onLine ? "Online" : "Offline", "Home network gear is separate and not linked."]);
+    if (on("devices")) {
+      var liveDeviceCount = LIVE.devices.length + (LIVE.teslaConnected ? 1 : 0);
+      var linkedNames = [];
+      if (LIVE.nestConnected) linkedNames.push("Google Nest");
+      if (LIVE.teslaConnected) linkedNames.push("Tesla");
+      var devDesc = linkedNames.length
+        ? linkedNames.join(" & ") + " linked"
+        : "0 of " + INTEGRATIONS.length + " manufacturer accounts linked.";
+      stats.push(["Devices", String(liveDeviceCount), devDesc]);
+    }
     if (on("automations")) stats.push(["Automations", String(load("routines", []).filter(function (r) { return r.on; }).length), "Enabled routines"]);
-    if (on("notifications")) stats.push(["Notifications", String(unreadCount()), "Unread"]);
 
     var nextMaint = m.filter(function (x) { return !x.done; }).sort(function (a, c) { return String(a.due).localeCompare(String(c.due)); }).slice(0, 4);
 
