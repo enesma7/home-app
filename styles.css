@@ -514,3 +514,54 @@ button[disabled] { opacity: 0.45; cursor: default; }
 .dial-steps { justify-content: center; }
 .dial-modes { justify-content: center; }
 .dial-hint { text-align: center; margin-top: 10px; }
+
+/* ---------- Billing: utility bills ---------- */
+.hb-toolbar { display: flex; align-items: center; gap: 12px; margin: -4px 0 14px; }
+.hb-grid { align-items: stretch; }
+.hb-card {
+  display: flex; flex-direction: column; gap: 10px;
+  background: linear-gradient(160deg, var(--glass-strong), var(--glass));
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  backdrop-filter: blur(28px) saturate(190%);
+}
+.hb-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.hb-card .hb-name h3 { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; margin: 0; }
+.hb-cat { flex: none; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: var(--chip); color: var(--muted); }
+.hb-balance-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.hb-balance { font-size: 36px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.1; }
+.hb-status { font-size: 12.5px; font-weight: 600; padding: 4px 10px; }
+.hb-status.due { color: #b25e00; background: rgba(255, 149, 0, 0.14); }
+.hb-status.linked { color: var(--muted); }
+.hb-meta { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; }
+.hb-meta div { min-width: 0; }
+.hb-meta dt { font-size: 12px; color: var(--faint); }
+.hb-meta dd { margin: 1px 0 0; font-size: 14.5px; font-weight: 500; overflow-wrap: anywhere; }
+.hb-note { margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.45; }
+.hb-synced { font-size: 12px; color: var(--faint); }
+.hb-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 4px; }
+.hb-portal { display: inline-flex; align-items: center; text-decoration: none; }
+.hb-edit { margin-top: 6px; padding-top: 14px; border-top: 1px solid var(--hairline); }
+.hb-edit .hb-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.hb-edit .hb-actions { margin-top: 12px; }
+.hb-error { color: var(--red); font-size: 13.5px; margin: 10px 0 0; }
+@media (max-width: 820px) {
+  .hb-grid, .hb-summary { grid-template-columns: minmax(0, 1fr); }
+  .hb-balance { font-size: 32px; }
+}
+@media (max-width: 420px) {
+  .hb-edit .hb-form-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Billing: 2026 history */
+.hb-history { border-top: 1px solid var(--hairline); padding-top: 8px; }
+.hb-history summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--text); padding: 4px 0; -webkit-tap-highlight-color: transparent; }
+.hb-history summary::-webkit-details-marker { display: none; }
+.hb-history summary::after { content: ""; margin-left: auto; width: 8px; height: 8px; border-right: 2px solid var(--faint); border-bottom: 2px solid var(--faint); transform: rotate(45deg); transition: transform 0.2s ease; }
+.hb-history[open] summary::after { transform: rotate(-135deg); }
+.hb-history-count { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--chip); color: var(--muted); }
+.hb-history-list { list-style: none; margin: 6px 0 2px; padding: 0; }
+.hb-history-list li { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--hairline); font-size: 14px; }
+.hb-h-date { color: var(--text); }
+.hb-h-label { color: var(--muted); }
+.hb-h-amt { font-weight: 600; text-align: right; }
+.hb-history-empty { margin: 6px 0 2px; font-size: 13.5px; color: var(--muted); }

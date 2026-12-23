@@ -186,6 +186,7 @@
     clearSession();
     LIVE.started = false; LIVE.statusKnown = false; LIVE.teslaConnected = false; LIVE.nestConnected = false;
     LIVE.battery = null; LIVE.devices = [];
+    HB.bills = []; HB.loaded = false; HB.error = ""; HB.editing = ""; HB.fetchedAt = null;
     camStopAll();
     try { if (window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect(); } catch (e) {}
     closeDrawer();
@@ -202,7 +203,7 @@
     { id: "devices", label: "Appliances & Devices" },
     { id: "energy", label: "Energy Management" },
     { id: "cybertruck", label: "Tesla Cybertruck" },
-    { id: "bills", label: "Utilities & Home Bills" },
+    { id: "bills", label: "Billing" },
     { id: "expenses", label: "Home Expenses" },
     { id: "maintenance", label: "Maintenance" },
     { id: "assistant", label: "AI Home Assistant" },
@@ -422,7 +423,7 @@
   VIEWS.energy = function () {
     var e = bills().filter(function (b) { return /electric|gas|solar|water/i.test(b.category || ""); });
     var year = String(new Date().getFullYear());
-    return header("Energy Management", "Energy costs come from the utility bills saved in Utilities & Home Bills.") +
+    return header("Energy Management", "Energy costs come from the utility bills saved in Billing.") +
       '<div class="note">No smart meter, solar inverter, or battery system is linked. Live usage is not shown.</div>' +
       '<div class="grid g3"><div class="card stat"><div class="label">Utility bills this year</div><div class="value">' + money(sumIn(e, "due", year)) + '</div></div>' +
       '<div class="card stat"><div class="label">Live usage</div><div class="value">&mdash;</div><div class="desc">No energy monitor is linked.</div></div>' +
@@ -436,34 +437,140 @@
     return header("Tesla Cybertruck", "Shows only the vehicle and its battery percentage.") + truckCard("truck-section");
   };
 
-  var BILL_CATS = ["Electricity", "Gas", "Water", "Trash", "Internet", "Phone", "Insurance", "Mortgage", "HOA", "Other"];
+  /* ---------- Home utility bills (live from the private personal backend) ---------- */
+  // No bill data lives in this public site; everything is fetched from the authenticated backend.
+  var HB = { openHistory: {}, bills: [], loaded: false, loading: false, error: "", fetchedAt: null, property: "", editing: "", saving: false, editError: "" };
+
+  function hbEnsure() { if (!HB.loaded && !HB.loading && apiConfigured()) loadHomeBills(false); }
+
+  async function loadHomeBills(manual) {
+    if (!apiConfigured() || HB.loading) return;
+    HB.loading = true;
+    if (manual && currentSection() === "bills") rerenderLive();
+    var r = await api("bills.list");
+    HB.loading = false;
+    if (r.ok && Array.isArray(r.bills)) {
+      HB.bills = r.bills; HB.loaded = true; HB.error = ""; HB.fetchedAt = new Date();
+      HB.property = String(r.property || "");
+      if (manual) toast("Bills refreshed.");
+    } else {
+      HB.error = r.error || "network";
+      if (manual) toast(hbErrorText(HB.error));
+    }
+    if (currentSection() === "bills") rerenderLive();
+  }
+
+  function hbErrorText(code) {
+    if (code === "unknown_action") return "The backend has not been updated for bills yet.";
+    if (code === "unknown_bill") return "That bill was not found.";
+    if (code === "invalid_balance") return "Enter a valid balance.";
+    if (code === "invalid_status") return "Choose a valid status.";
+    return apiErrorText(code);
+  }
+
+  function hbSynced(v) {
+    if (!v) return "";
+    var d = new Date(v);
+    if (isNaN(d.getTime())) return "";
+    return d.toLocaleString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + " PT";
+  }
+
+  function hbSafeUrl(u) { u = String(u || ""); return /^https:\/\/[a-z0-9.-]+(\/|$)/i.test(u) ? u : ""; }
+
+  function hbStatusClass(st) { return st === "paid" ? " paid" : (st === "due" ? " due" : (st === "past_due" ? " overdue" : " linked")); }
+
+  function hbEditForm(b) {
+    var st = String(b.status || "");
+    var opts = [["paid", "Paid"], ["due", "Due"], ["past_due", "Past due"], ["portal_only", "Portal linked"]];
+    var ap = b.autoPay === true ? "on" : (b.autoPay === false ? "off" : "");
+    return '<form class="hb-edit" data-form="utility-bill" data-id="' + esc(b.id) + '"><div class="form-grid hb-form-grid">' +
+      '<label class="field">Balance due ($)<input name="balanceDue" type="number" min="0" step="0.01" inputmode="decimal" value="' + (b.balanceDue === null || b.balanceDue === undefined ? "" : esc(Number(b.balanceDue).toFixed(2))) + '" placeholder="Leave blank if unknown"></label>' +
+      '<label class="field">Status<select name="status">' + opts.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === st ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") + "</select></label>" +
+      '<label class="field">Due date<input name="dueDate" maxlength="40" value="' + esc(b.dueDate || "") + '" placeholder="e.g. Jan 12, 2027"></label>' +
+      '<label class="field">Next bill date<input name="nextBillDate" maxlength="40" value="' + esc(b.nextBillDate || "") + '" placeholder="e.g. Jan 12, 2027"></label>' +
+      '<label class="field">AutoPay<select name="autoPay"><option value=""' + (ap === "" ? " selected" : "") + '>Unknown</option><option value="on"' + (ap === "on" ? " selected" : "") + '>On</option><option value="off"' + (ap === "off" ? " selected" : "") + ">Off</option></select></label>" +
+      '<label class="field">Last payment<input name="lastPayment" maxlength="80" value="' + esc(b.lastPayment || "") + '" placeholder="e.g. $50.00 on Jan 5, 2027"></label>' +
+      '</div><label class="field mt12">Note<textarea name="note" maxlength="200">' + esc(b.note || "") + "</textarea></label>" +
+      (HB.editError ? '<p class="hb-error" role="alert">' + esc(HB.editError) + "</p>" : "") +
+      '<div class="hb-actions"><button class="btn sm" type="submit"' + (HB.saving ? " disabled" : "") + ">" + (HB.saving ? "Saving…" : "Save") + '</button>' +
+      '<button class="btn secondary sm" type="button" data-hb-cancel>Cancel</button></div></form>';
+  }
+
+  function hbHistory(b) {
+    var h = Array.isArray(b.history) ? b.history.filter(function (e) { return e && typeof e === "object"; }) : [];
+    return '<details class="hb-history" data-hb-hist="' + esc(b.id) + '"' + (HB.openHistory[b.id] ? " open" : "") + '><summary>2026 Billing History' + (h.length ? ' <span class="hb-history-count">' + h.length + "</span>" : "") + "</summary>" +
+      (h.length ? '<ul class="hb-history-list">' + h.map(function (e) {
+        var amt = typeof e.amount === "number" ? money(e.amount) : String(e.amount || "");
+        return '<li><span class="hb-h-date">' + esc(e.date || "") + '</span><span class="hb-h-label">' + esc(e.label || "") + '</span><span class="hb-h-amt">' + esc(amt) + "</span></li>";
+      }).join("") + "</ul>" : '<p class="hb-history-empty">No 2026 history added yet.</p>') + "</details>";
+  }
+
+  function hbCard(b) {
+    var url = hbSafeUrl(b.portalUrl);
+    var meta = [];
+    if (b.dueDate) meta.push(["Due date", b.dueDate]);
+    if (b.nextBillDate) meta.push(["Next bill", b.nextBillDate]);
+    if (b.autoPay === true || b.autoPay === false) meta.push(["AutoPay", b.autoPay ? "On" : "Off"]);
+    if (b.lastPayment) meta.push(["Last payment", b.lastPayment]);
+    var synced = hbSynced(b.syncedAt);
+    return '<section class="card hb-card" aria-label="' + esc(b.name || "Utility") + '">' +
+      '<div class="hb-head"><div class="hb-name"><h3>' + esc(b.name || "") + "</h3>" +
+      (b.accountLast4 ? '<div class="muted small">Account &bull;&bull;' + esc(b.accountLast4) + "</div>" : "") + "</div>" +
+      '<span class="hb-cat">' + esc(b.category || "") + "</span></div>" +
+      '<div class="hb-balance-row"><div class="hb-balance">' + esc(b.balanceDisplay || "—") + '</div>' +
+      '<span class="badge hb-status' + hbStatusClass(b.status) + '">' + esc(b.statusLabel || "") + "</span></div>" +
+      (meta.length ? '<dl class="hb-meta">' + meta.map(function (m) { return "<div><dt>" + esc(m[0]) + "</dt><dd>" + esc(m[1]) + "</dd></div>"; }).join("") + "</dl>" : "") +
+      (b.note ? '<p class="hb-note">' + esc(b.note) + "</p>" : "") +
+      (synced ? '<div class="hb-synced">Updated ' + esc(synced) + "</div>" : "") +
+      hbHistory(b) +
+      '<div class="hb-actions">' +
+      (url ? '<a class="btn sm hb-portal" href="' + esc(url) + '" target="_blank" rel="noopener">Open Portal</a>' : "") +
+      '<button class="btn secondary sm" type="button" data-hb-edit="' + esc(b.id) + '">Update</button></div>' +
+      (HB.editing === b.id ? hbEditForm(b) : "") +
+      "</section>";
+  }
+
+  async function hbSave(form, v) {
+    var id = form.getAttribute("data-id");
+    var bal = v.balanceDue === "" || v.balanceDue === undefined ? null : Number(v.balanceDue);
+    if (bal !== null && (!isFinite(bal) || bal < 0)) { HB.editError = "Enter a valid balance."; route(); return; }
+    HB.saving = true; HB.editError = "";
+    var btn = form.querySelector('button[type="submit"]'); if (btn) { btn.disabled = true; btn.textContent = "Saving…"; }
+    var r = await api("bills.update", {
+      id: id, balanceDue: bal, dueDate: v.dueDate || "", nextBillDate: v.nextBillDate || "",
+      autoPay: v.autoPay === "on" ? true : (v.autoPay === "off" ? false : null),
+      lastPayment: v.lastPayment || "", note: v.note || "", status: v.status || ""
+    });
+    HB.saving = false;
+    if (r.ok && Array.isArray(r.bills)) {
+      HB.bills = r.bills; HB.loaded = true; HB.fetchedAt = new Date(); HB.editing = ""; HB.editError = "";
+      toast("Bill updated.");
+    } else {
+      HB.editError = hbErrorText(r.error || "network");
+    }
+    route();
+  }
+
   VIEWS.bills = function () {
-    var b = bills();
-    var now = new Date();
-    var ym = todayISO().slice(0, 7), y = String(now.getFullYear());
-    var rows = b.slice().sort(function (a, c) { return String(a.due).localeCompare(String(c.due)); });
-    return header("Utilities & Home Bills", "Manual entry and PDF statements. Payments are recorded here and are never sent to a bank automatically.") +
-      '<div class="grid g3"><div class="card stat"><div class="label">This month</div><div class="value">' + money(sumIn(b, "due", ym)) + '</div></div>' +
-      '<div class="card stat"><div class="label">This year</div><div class="value">' + money(sumIn(b, "due", y)) + '</div></div>' +
-      '<div class="card stat"><div class="label">Overdue</div><div class="value">' + b.filter(isOverdue).length + "</div></div></div>" +
-      '<section class="card mt"><h2>Add a bill</h2><form data-form="bill"><div class="form-grid">' +
-      '<label class="field">Category<select name="category">' + BILL_CATS.map(function (c) { return "<option>" + c + "</option>"; }).join("") + "</select></label>" +
-      '<label class="field">Provider<input name="provider" maxlength="60" required></label>' +
-      '<label class="field">Nickname<input name="nickname" maxlength="60"></label>' +
-      '<label class="field">Amount<input name="amount" type="number" min="0" step="0.01" required></label>' +
-      '<label class="field">Due date<input name="due" type="date" value="' + todayISO() + '" required></label>' +
-      '<label class="field">PDF or photo<input name="file" type="file" accept="application/pdf,image/*"></label>' +
-      '</div><label class="field" class="mt12">Notes<textarea name="notes" maxlength="500"></textarea></label>' +
-      '<div class="form-actions"><button class="btn" type="submit">Save bill</button></div>' +
-      '<p class="muted small" class="mt12">Email bill recognition stays off until an authorized mailbox is connected.</p></form></section>' +
-      '<section class="card mt"><h2>Bills</h2>' + (rows.length ? '<div class="table-wrap"><table><thead><tr><th>Provider</th><th>Category</th><th>Amount</th><th>Due</th><th>Status</th><th>File</th><th></th></tr></thead><tbody>' +
-        rows.map(function (x) {
-          var st = x.paid ? '<span class="badge paid">Paid</span>' : (isOverdue(x) ? '<span class="badge overdue">Overdue</span>' : '<span class="badge">Due</span>');
-          return "<tr><td>" + esc(x.provider) + (x.nickname ? '<div class="muted small">' + esc(x.nickname) + "</div>" : "") + "</td><td>" + esc(x.category) + "</td><td>" + money(x.amount) + "</td><td>" + esc(x.due) + "</td><td>" + st + "</td><td>" +
-            (x.file ? '<button class="btn secondary sm" data-file="bills" data-id="' + x.id + '">View</button>' : '<span class="muted">&mdash;</span>') + '</td><td class="nowrap">' +
-            (x.paid ? "" : '<button class="btn secondary sm" data-paid="' + x.id + '">Record payment</button> ') +
-            '<button class="btn secondary sm" data-del="bills" data-id="' + x.id + '">Delete</button></td></tr>';
-        }).join("") + "</tbody></table></div>" : '<p class="empty">No bills saved yet.</p>') + "</section>";
+    var list = HB.bills || [];
+    var verified = list.filter(function (b) { return b.balanceDue !== null && b.balanceDue !== undefined && !isNaN(Number(b.balanceDue)); });
+    var total = verified.reduce(function (a, b) { return a + Number(b.balanceDue); }, 0);
+    var dueCount = list.filter(function (b) { return b.status === "due" || b.status === "past_due"; }).length;
+    var head = header("Billing", (HB.property ? HB.property + " · " : "") + "Utility bills load live from your private backend.") +
+      '<div class="hb-toolbar"><button class="btn secondary sm" type="button" data-hb-refresh' + (HB.loading ? " disabled" : "") + ">" + (HB.loading ? "Refreshing…" : "Refresh") + "</button>" +
+      (HB.fetchedAt ? '<span class="muted small">Last checked ' + esc(HB.fetchedAt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })) + " PT</span>" : "") + "</div>";
+    if (!list.length) {
+      var msg = !apiConfigured() ? "The live backend is not deployed yet."
+        : HB.error ? hbErrorText(HB.error)
+        : (HB.loading || !HB.loaded) ? "Loading utility bills…" : "No utility bills were returned.";
+      return head + '<section class="card"><p class="empty">' + esc(msg) + "</p></section>";
+    }
+    return head +
+      (HB.error ? '<div class="note">' + esc(hbErrorText(HB.error)) + " Showing the last loaded bills.</div>" : "") +
+      '<div class="grid g2 hb-summary">' +
+      '<div class="card stat"><div class="label">Total currently due</div><div class="value">' + money(total) + '</div><div class="desc">Across ' + verified.length + " verified bill" + (verified.length === 1 ? "" : "s") + (dueCount ? " · " + dueCount + " due" : "") + "</div></div>" +
+      '<div class="card stat"><div class="label">Linked utilities</div><div class="value">' + list.length + '</div><div class="desc">' + list.map(function (b) { return esc(b.category || ""); }).join(" · ") + "</div></div></div>" +
+      '<div class="grid g2 hb-grid mt">' + list.map(hbCard).join("") + "</div>";
   };
 
   var EXP_CATS = ["Repairs", "Improvements", "Appliances", "Furniture", "Cleaning", "Landscaping", "Household", "Other"];
@@ -602,6 +709,7 @@
     closeDrawer();
     window.scrollTo(0, 0);
     camSyncAfterRender();
+    if (id === "bills") hbEnsure();
   }
 
   /* ---------- File attachments (stored locally as data URLs) ---------- */
@@ -652,6 +760,9 @@
       push("routines", { id: uid(), name: v.name, on: false });
     } else if (kind === "person") {
       push("people", { id: uid(), name: v.name, role: v.role });
+    } else if (kind === "utility-bill") {
+      await hbSave(form, v);
+      return;
     } else if (kind === "ask") {
       chat.push({ who: "user", text: v.q });
       chat.push({ who: "bot", text: assistantAnswer(v.q) });
@@ -659,6 +770,11 @@
     route();
     if (kind === "ask") { var c = $("#chat"); if (c) c.scrollTop = c.scrollHeight; var q = $('input[name="q"]'); if (q) q.focus(); }
   });
+
+  document.addEventListener("toggle", function (ev) {
+    var d = ev.target;
+    if (d && d.matches && d.matches("details.hb-history[data-hb-hist]")) HB.openHistory[d.getAttribute("data-hb-hist")] = d.open;
+  }, true);
 
   document.addEventListener("change", function (ev) {
     var t = ev.target;
@@ -681,6 +797,9 @@
     if (t.id === "scrim") { closeDrawer(); return; }
     if (t.id === "signout") { signOut(); return; }
     if (t.hasAttribute("data-connect")) { startConnect(t.getAttribute("data-connect")); return; }
+    if (t.hasAttribute("data-hb-refresh")) { loadHomeBills(true); return; }
+    if (t.hasAttribute("data-hb-edit")) { HB.editing = t.getAttribute("data-hb-edit"); HB.editError = ""; route(); var f = $('[data-form="utility-bill"] input[name="balanceDue"]'); if (f) f.focus(); return; }
+    if (t.hasAttribute("data-hb-cancel")) { HB.editing = ""; HB.editError = ""; route(); return; }
     if (t.hasAttribute("data-disconnect")) { disconnect(t.getAttribute("data-disconnect")); return; }
     if (t.hasAttribute("data-wake-truck")) { toast("Waking Cybertruck…"); loadBattery(true).then(rerenderLive); return; }
     if (t.hasAttribute("data-nest-step")) { nestStep(t.getAttribute("data-id"), t.getAttribute("data-nest-step"), Number(t.getAttribute("data-dir"))); return; }
@@ -808,6 +927,7 @@
     if (DIAL_DRAG) return;
     var a = document.activeElement;
     if (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && $("#view").contains(a)) return;
+    if (HB.editing && $("#view").querySelector('[data-form="utility-bill"]')) return;
     var y = window.scrollY;
     var id = currentSection();
     renderNav(); renderPills();
@@ -919,6 +1039,7 @@
   async function startLive() {
     await handlePendingOauth();
     LIVE.started = true;
+    loadHomeBills(false);
     await refreshLive();
   }
 
