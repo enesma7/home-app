@@ -126,6 +126,7 @@
     $("#gate").hidden = true;
     $("#app").hidden = false;
     route();
+    startLive();
   }
 
   async function onGoogleCredential(response) {
@@ -183,6 +184,8 @@
 
   async function signOut() {
     clearSession();
+    LIVE.started = false; LIVE.statusKnown = false; LIVE.teslaConnected = false; LIVE.nestConnected = false;
+    LIVE.battery = null; LIVE.devices = [];
     try { if (window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect(); } catch (e) {}
     closeDrawer();
     showGate("Signed out.");
@@ -256,16 +259,30 @@
   }
 
   function truckCard(extraClass) {
+    var connected = LIVE.teslaConnected;
+    var has = connected && LIVE.battery !== null && !isNaN(Number(LIVE.battery));
+    var n = has ? Math.max(0, Math.min(100, Math.round(Number(LIVE.battery)))) : 0;
+    var below;
+    if (connected) {
+      below = '<div class="battery"><div class="label">Battery</div><div class="pct">' + (has ? n + "%" : "&mdash;") + '</div>' +
+        '<progress class="bar" max="100" value="' + n + '" aria-label="Battery"></progress>' +
+        "</div>";
+    } else {
+      below = '<div class="battery"><div class="label">Battery</div><div class="pct">&mdash;</div><progress class="bar" max="100" value="0" aria-label="Battery"></progress>' +
+        (apiConfigured() && LIVE.statusKnown ? '<div><button class="btn auto mt" type="button" data-connect="tesla">Connect Tesla</button></div>'
+          : '<div class="desc">' + (apiConfigured() ? (LIVE.apiError ? esc(apiErrorText(LIVE.apiError)) : "Checking Tesla connection…") : "Tesla Fleet API is not linked. Battery percentage stays blank until a real reading arrives.") + "</div>") +
+        "</div>";
+    }
     return '<section class="card truck-card ' + (extraClass || "") + '" aria-label="Tesla Cybertruck">' +
       '<div class="truck-img-wrap"><img class="truck-img" src="cybertruck-cutout.png" alt="Gloss-black Tesla Cybertruck" width="1310" height="742" decoding="async"></div>' +
-      '<div class="battery"><div class="label">Battery</div><div class="pct">&mdash;</div><div class="bar"><span></span></div>' +
-      '<div class="desc">Tesla Fleet API is not linked. Battery percentage stays blank until a real reading arrives.</div></div>' +
-      "</section>";
+      below + "</section>";
   }
 
   function integrationCards() {
     return '<div class="grid g3">' + INTEGRATIONS.map(function (g) {
-      return '<div class="inner"><div class="vendor">' + esc(g.vendor) + '</div><h3>' + esc(g.name) + '</h3><div class="muted small">Not linked</div><div class="what">' + esc(g.what) + '</div><div class="state">' + esc(g.note) + "</div></div>";
+      var linked = g.id === "nest" && LIVE.nestConnected;
+      var state = linked ? "Connected. " + nestThermostats().length + " thermostat(s), " + nestCameras().length + " camera(s)/doorbell(s) reported." : g.note;
+      return '<div class="inner"><div class="vendor">' + esc(g.vendor) + '</div><h3>' + esc(g.name) + '</h3><div class="muted small">' + (linked ? "Connected" : "Not linked") + '</div><div class="what">' + esc(g.what) + '</div><div class="state">' + esc(state) + "</div></div>";
     }).join("") + "</div>";
   }
 
@@ -284,10 +301,18 @@
     var on = function (k) { return w[k] !== false; };
     var b = bills(), m = maint();
     var stats = [];
-    if (on("security")) stats.push(["Security", "Not linked", "Ring is not linked. No camera feed or alarm state is shown."]);
+    if (on("security")) {
+      var cams0 = nestCameras();
+      if (LIVE.nestConnected) stats.push(["Security", String(cams0.length), cams0.length + " Nest camera" + (cams0.length === 1 ? "" : "s") + "/doorbell" + (cams0.length === 1 ? "" : "s") + " reported."]);
+      else stats.push(["Security", "Not linked", "Ring is not linked. No camera feed or alarm state is shown."]);
+    }
     if (on("doors")) stats.push(["Doors &amp; locks", "Unknown", "myQ is not linked. This app cannot read the garage door, so garage door state stays unknown."]);
     if (on("lighting")) stats.push(["Lighting", "Not linked", "No lights are reporting."]);
-    if (on("climate")) stats.push(["Climate", "&mdash;", "No Nest thermostat reading is available."]);
+    if (on("climate")) {
+      var th0 = nestThermostats()[0];
+      if (LIVE.nestConnected && th0 && th0.ambientTempF != null) stats.push(["Climate", fmtF(th0.ambientTempF), esc(deviceTitle(th0)) + " · " + esc(modeLabel(th0.mode))]);
+      else stats.push(["Climate", "&mdash;", LIVE.nestConnected ? "Nest reported no thermostat reading." : "No Nest thermostat reading is available."]);
+    }
     if (on("devices")) stats.push(["Devices", "0", "0 of " + INTEGRATIONS.length + " manufacturer accounts linked."]);
     if (on("connectivity")) stats.push(["This browser", navigator.onLine ? "Online" : "Offline", "Home network gear is separate and not linked."]);
     if (on("automations")) stats.push(["Automations", String(load("routines", []).filter(function (r) { return r.on; }).length), "Enabled routines"]);
@@ -310,16 +335,18 @@
     }).join("") + "</div>" : '<p class="empty">No maintenance scheduled.</p>') + "</section>";
 
     return '<div class="overview">' + statsHtml + quick +
+      (LIVE.nestConnected && nestThermostats().length ? '<section class="card"><h2>Climate</h2>' + thermostatsBlock() + "</section>" : "") +
       '<div class="overview-bottom"><div class="overview-lists">' + billsCard + maintCard + "</div>" + truckCard() + "</div></div>";
   };
 
   VIEWS.security = function () {
+    var cams = LIVE.nestConnected ? nestCameras() : [];
     return header("Security & Cameras", "Live views appear only when a camera integration reports them.") +
-      '<div class="note">No cameras or alarm panel are linked. This page does not show simulated footage.</div>' +
+      (LIVE.nestConnected ? "" : '<div class="note">No cameras or alarm panel are linked. This page does not show simulated footage.</div>') +
       '<div class="grid g3"><div class="card stat"><div class="label">Alarm</div><div class="value">Not linked</div></div>' +
-      '<div class="card stat"><div class="label">Cameras</div><div class="value">0</div></div>' +
+      '<div class="card stat"><div class="label">Cameras</div><div class="value">' + (LIVE.nestConnected ? cams.length : "0") + '</div></div>' +
       '<div class="card stat"><div class="label">Openings</div><div class="value">Unknown</div></div></div>' +
-      '<section class="card mt"><h2>Camera views</h2><p class="empty">Connect Ring or Google Nest in Settings to see live cameras.</p></section>' +
+      '<section class="card mt"><h2>Camera views</h2>' + (LIVE.nestConnected ? camerasBlock() : nestNotice()) + "</section>" +
       '<section class="card mt"><h2>Security events</h2><p class="empty">No security events recorded.</p></section>';
   };
 
@@ -360,11 +387,14 @@
   };
 
   VIEWS.climate = function () {
+    var th = LIVE.nestConnected ? nestThermostats() : [];
+    var t0 = th[0];
     return header("Climate Control", "Temperature, humidity, and air quality appear only from a connected sensor or thermostat.") +
-      '<div class="note">No thermostat or environmental sensor is linked. Readings are left blank rather than estimated.</div>' +
-      '<div class="grid g3"><div class="card stat"><div class="label">Indoor temperature</div><div class="value">&mdash;</div></div>' +
-      '<div class="card stat"><div class="label">Humidity</div><div class="value">&mdash;</div></div>' +
-      '<div class="card stat"><div class="label">Air quality</div><div class="value">&mdash;</div></div></div>';
+      (LIVE.nestConnected ? "" : '<div class="note">No thermostat or environmental sensor is linked. Readings are left blank rather than estimated.</div>') +
+      '<div class="grid g3"><div class="card stat"><div class="label">Indoor temperature</div><div class="value">' + (t0 ? fmtF(t0.ambientTempF) : "&mdash;") + '</div></div>' +
+      '<div class="card stat"><div class="label">Humidity</div><div class="value">' + (t0 && t0.humidity != null ? esc(t0.humidity) + "%" : "&mdash;") + '</div></div>' +
+      '<div class="card stat"><div class="label">Air quality</div><div class="value">&mdash;</div></div></div>' +
+      '<div class="mt">' + thermostatsBlock() + "</div>";
   };
 
   function simpleList(key, placeholder) {
@@ -531,7 +561,8 @@
         return '<div class="row"><label class="check grow"><input type="checkbox" data-navshow="' + id + '"' + (hidden.indexOf(id) < 0 ? " checked" : "") + (id === "settings" || id === "overview" ? " disabled" : "") + "> " + esc(s.label) + '</label><span class="right"><button class="btn secondary sm" data-move="' + id + '" data-dir="-1"' + (i === 0 ? " disabled" : "") + ' aria-label="Move up">&uarr;</button><button class="btn secondary sm" data-move="' + id + '" data-dir="1"' + (i === arr.length - 1 ? " disabled" : "") + ' aria-label="Move down">&darr;</button></span></div>';
       }).join("") + '</div><button class="btn secondary auto mt" type="button" id="nav-reset">Reset sidebar</button></section>' +
       '<section class="card mt"><h2>Integrations</h2>' + integrationCards() +
-      '<div class="row mt"><span class="grow">Tesla Fleet API<div class="muted small">Tesla Fleet API is not linked. Battery percentage stays blank until a real reading arrives.</div></span><span class="right"><span class="badge">Not linked</span></span></div></section>' +
+      integrationRow("nest", "Google Nest", "Thermostats, cameras, and doorbells from your personal Nest account.", LIVE.nestConnected) +
+      integrationRow("tesla", "Tesla", "Cybertruck battery percentage only.", LIVE.teslaConnected) + "</section>" +
       '<section class="card mt"><h2>Automations &amp; routines</h2><div class="list">' + (routines.length ? routines.map(function (r) {
         return '<div class="row"><span class="grow">' + esc(r.name) + '</span><span class="right"><button class="chip" data-routine="' + r.id + '">' + (r.on ? "On" : "Off") + '</button><button class="btn secondary sm" data-del="routines" data-id="' + r.id + '">Delete</button></span></div>';
       }).join("") : '<p class="empty">No routines yet.</p>') + '</div><form data-form="routine" class="inline-form mt"><input name="name" placeholder="Custom routine" maxlength="60" required aria-label="Custom routine"><button class="btn auto" type="submit">Add routine</button></form></section>' +
@@ -642,6 +673,11 @@
     if (t.id === "menu-btn") { $("#sidebar").classList.contains("open") ? closeDrawer() : openDrawer(); return; }
     if (t.id === "scrim") { closeDrawer(); return; }
     if (t.id === "signout") { signOut(); return; }
+    if (t.hasAttribute("data-connect")) { startConnect(t.getAttribute("data-connect")); return; }
+    if (t.hasAttribute("data-disconnect")) { disconnect(t.getAttribute("data-disconnect")); return; }
+    if (t.hasAttribute("data-wake-truck")) { toast("Waking Cybertruck…"); loadBattery(true).then(rerenderLive); return; }
+    if (t.hasAttribute("data-nest-step")) { nestStep(t.getAttribute("data-id"), t.getAttribute("data-nest-step"), Number(t.getAttribute("data-dir"))); return; }
+    if (t.hasAttribute("data-nest-mode")) { nestMode(t.getAttribute("data-id"), t.getAttribute("data-nest-mode")); return; }
     if (t.id === "nav-reset") { save("nav.order", []); save("nav.hidden", []); route(); return; }
     if (t.closest("#nav")) { closeDrawer(); return; }
     if (t.hasAttribute("data-quick")) { toast(t.getAttribute("data-quick") + ": no linked integration can confirm this, so nothing was changed."); return; }
@@ -698,6 +734,312 @@
   window.addEventListener("hashchange", route);
   window.addEventListener("online", renderPills);
   window.addEventListener("offline", renderPills);
+
+
+  /* ---------- Live integrations (Tesla battery + Google Nest via personal backend) ---------- */
+  var API_URL = String(CFG.API_URL || "").trim();
+  var TESLA_CLIENT_ID = String(CFG.TESLA_CLIENT_ID || "").trim();
+  var NEST_PROJECT_ID = String(CFG.NEST_PROJECT_ID || "").trim();
+  var SITE_ORIGIN = "https://home.enriqueesparza.com";
+  var PENDING_KEY = "homeapp_pending_oauth";
+
+  var LIVE = {
+    started: false, loading: false, apiError: "",
+    statusKnown: false, teslaConnected: false, nestConnected: false,
+    battery: null, asleep: false, batteryAt: null, batteryError: "",
+    nestLoaded: false, nestError: "", devices: [], busy: false
+  };
+
+  function apiConfigured() { return /^https:\/\/script\.google\.com\//.test(API_URL); }
+
+  async function api(action, extra) {
+    if (!apiConfigured()) return { ok: false, error: "api_not_configured" };
+    var s = readSession();
+    if (!s) return { ok: false, error: "signed_out" };
+    var body = Object.assign({ idToken: s.cred, action: action }, extra || {});
+    try {
+      var res = await fetch(API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(body),
+        redirect: "follow",
+        credentials: "omit",
+        cache: "no-store"
+      });
+      var data = await res.json();
+      return data && typeof data === "object" ? data : { ok: false, error: "bad_response" };
+    } catch (e) {
+      return { ok: false, error: "network" };
+    }
+  }
+
+  function apiErrorText(code) {
+    return {
+      api_not_configured: "The live backend is not deployed yet.",
+      signed_out: "Please sign in again.",
+      unauthorized: "The backend rejected this sign-in. Please sign in again.",
+      network: "Could not reach the live backend.",
+      tesla_reauth_required: "Tesla needs to be reconnected.",
+      nest_reauth_required: "Google Nest needs to be reconnected.",
+      tesla_exchange_failed: "Tesla authorization could not be completed. Please try Connect Tesla again.",
+      nest_exchange_failed: "Google Nest authorization could not be completed. Please try Connect Google Nest again.",
+      tesla_no_refresh_token: "Tesla did not grant offline access. Please try Connect Tesla again.",
+      nest_no_refresh_token: "Google did not grant offline access. Please try Connect Google Nest again.",
+      state_mismatch: "The connection could not be verified. Please start again.",
+      cancelled: "Connection cancelled.",
+      provider_error: "The provider returned an error. Please try again.",
+      missing_code: "No authorization code was returned. Please try again.",
+      nest_command_failed: "Nest did not accept that change."
+    }[code] || "Something went wrong. Please try again.";
+  }
+
+  function rerenderLive() {
+    if ($("#app").hidden) return;
+    var a = document.activeElement;
+    if (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && $("#view").contains(a)) return;
+    var y = window.scrollY;
+    var id = currentSection();
+    renderNav(); renderPills();
+    $("#view").innerHTML = VIEWS[id]();
+    window.scrollTo(0, y);
+  }
+
+  async function refreshLive() {
+    if (!apiConfigured() || LIVE.loading) return;
+    LIVE.loading = true;
+    var st = await api("status");
+    if (!st.ok) {
+      LIVE.apiError = st.error || "network";
+      LIVE.loading = false; rerenderLive(); return;
+    }
+    LIVE.apiError = "";
+    LIVE.statusKnown = true;
+    LIVE.teslaConnected = !!st.teslaConnected;
+    LIVE.nestConnected = !!st.nestConnected;
+    var jobs = [];
+    if (LIVE.teslaConnected) jobs.push(loadBattery(false));
+    else { LIVE.battery = null; LIVE.batteryAt = null; }
+    if (LIVE.nestConnected) jobs.push(loadNest());
+    else { LIVE.devices = []; LIVE.nestLoaded = false; }
+    await Promise.all(jobs);
+    LIVE.loading = false;
+    rerenderLive();
+  }
+
+  async function loadBattery(wake) {
+    var r = await api("teslaBattery", wake ? { wake: true } : {});
+    if (r.ok && r.connected === false) { LIVE.teslaConnected = false; LIVE.battery = null; return; }
+    if (r.ok) {
+      LIVE.teslaConnected = true;
+      LIVE.battery = (r.battery_level === null || r.battery_level === undefined) ? null : Number(r.battery_level);
+      LIVE.asleep = !!r.asleep;
+      LIVE.batteryAt = r.updated_at || null;
+      LIVE.batteryError = "";
+    } else {
+      LIVE.batteryError = r.error || "network";
+      if (r.battery_level !== undefined && r.battery_level !== null) LIVE.battery = Number(r.battery_level);
+    }
+  }
+
+  async function loadNest() {
+    var r = await api("nestDevices");
+    if (r.ok && r.connected === false) { LIVE.nestConnected = false; LIVE.devices = []; return; }
+    if (r.ok) {
+      LIVE.nestConnected = true;
+      LIVE.devices = Array.isArray(r.devices) ? r.devices : [];
+      LIVE.nestLoaded = true;
+      LIVE.nestError = "";
+    } else {
+      LIVE.nestError = r.error || "network";
+    }
+  }
+
+  /* OAuth start */
+  function randomState() {
+    var a = new Uint8Array(24);
+    crypto.getRandomValues(a);
+    return Array.prototype.map.call(a, function (b) { return b.toString(16).padStart(2, "0"); }).join("");
+  }
+  function startConnect(provider) {
+    if (!apiConfigured()) { toast(apiErrorText("api_not_configured")); return; }
+    var state = randomState();
+    try { sessionStorage.setItem("homeapp_oauth_state_" + provider, state); } catch (e) {}
+    var url;
+    if (provider === "tesla") {
+      url = "https://auth.tesla.com/oauth2/v3/authorize?" + new URLSearchParams({
+        response_type: "code",
+        client_id: TESLA_CLIENT_ID,
+        redirect_uri: SITE_ORIGIN + "/oauth/tesla/callback",
+        scope: "openid offline_access vehicle_device_data",
+        state: state
+      }).toString();
+    } else {
+      url = "https://nestservices.google.com/partnerconnections/" + encodeURIComponent(NEST_PROJECT_ID) + "/auth?" + new URLSearchParams({
+        redirect_uri: SITE_ORIGIN + "/oauth/nest/callback",
+        access_type: "offline",
+        prompt: "consent",
+        client_id: CLIENT_ID,
+        response_type: "code",
+        scope: "https://www.googleapis.com/auth/sdm.service",
+        state: state
+      }).toString();
+    }
+    location.assign(url);
+  }
+
+  async function handlePendingOauth() {
+    var raw = null;
+    try { raw = sessionStorage.getItem(PENDING_KEY); } catch (e) {}
+    if (!raw) return;
+    try { sessionStorage.removeItem(PENDING_KEY); } catch (e) {}
+    var p;
+    try { p = JSON.parse(raw); } catch (e) { return; }
+    if (!p || (p.provider !== "tesla" && p.provider !== "nest")) return;
+    var label = p.provider === "tesla" ? "Tesla" : "Google Nest";
+    if (p.error || !p.code) { toast(label + ": " + apiErrorText(p.error || "missing_code")); return; }
+    if (p.at && Date.now() - Number(p.at) > 10 * 60 * 1000) { toast(label + ": the authorization expired. Please connect again."); return; }
+    if (!apiConfigured()) { toast(apiErrorText("api_not_configured")); return; }
+    toast("Connecting " + label + "\u2026");
+    var r = await api(p.provider === "tesla" ? "exchangeTesla" : "exchangeNest", { code: p.code });
+    toast(r.ok ? label + " connected." : label + ": " + apiErrorText(r.error));
+  }
+
+  async function startLive() {
+    await handlePendingOauth();
+    LIVE.started = true;
+    await refreshLive();
+  }
+
+  async function disconnect(provider) {
+    var label = provider === "tesla" ? "Tesla" : "Google Nest";
+    if (!window.confirm("Disconnect " + label + " from HOME APP?")) return;
+    var r = await api(provider === "tesla" ? "disconnectTesla" : "disconnectNest");
+    if (r.ok) {
+      if (provider === "tesla") { LIVE.teslaConnected = false; LIVE.battery = null; }
+      else { LIVE.nestConnected = false; LIVE.devices = []; }
+      toast(label + " disconnected.");
+    } else toast(apiErrorText(r.error));
+    rerenderLive();
+  }
+
+  /* Nest helpers */
+  function nestThermostats() { return LIVE.devices.filter(function (d) { return d.kind === "thermostat"; }); }
+  function nestCameras() { return LIVE.devices.filter(function (d) { return d.kind === "camera"; }); }
+  function fmtF(v) { return (v === null || v === undefined || isNaN(Number(v))) ? "&mdash;" : Math.round(Number(v)) + "&deg;"; }
+  function modeLabel(m) { return { HEAT: "Heat", COOL: "Cool", HEATCOOL: "Heat \u00b7 Cool", OFF: "Off" }[m] || (m ? String(m) : "\u2014"); }
+  function hvacLabel(s) { return { HEATING: "Heating", COOLING: "Cooling", OFF: "Idle" }[s] || ""; }
+  function deviceTitle(d) { return d.room || d.name || "Nest"; }
+
+  function connectNestButton(label) {
+    if (!apiConfigured()) return "";
+    return '<button class="btn auto" type="button" data-connect="nest">' + esc(label || "Connect Google Nest") + "</button>";
+  }
+
+  function nestNotice() {
+    if (!apiConfigured()) return '<div class="note">The live backend is not deployed yet, so Google Nest readings are not available.</div>';
+    if (LIVE.apiError) return '<div class="note">' + esc(apiErrorText(LIVE.apiError)) + "</div>";
+    if (!LIVE.statusKnown) return '<div class="note">Checking Google Nest\u2026</div>';
+    if (!LIVE.nestConnected) return '<div class="note">Google Nest is not connected. <span class="nest-cta">' + connectNestButton() + "</span></div>";
+    if (LIVE.nestError) return '<div class="note">' + esc(apiErrorText(LIVE.nestError)) + "</div>";
+    return "";
+  }
+
+  function thermostatCard(d) {
+    var mode = d.mode || "";
+    var canHeat = mode === "HEAT" || mode === "HEATCOOL";
+    var canCool = mode === "COOL" || mode === "HEATCOOL";
+    var modes = (d.availableModes && d.availableModes.length ? d.availableModes : ["HEAT", "COOL", "HEATCOOL", "OFF"])
+      .filter(function (m) { return ["HEAT", "COOL", "HEATCOOL", "OFF"].indexOf(m) >= 0; });
+    var step = function (which, val, enabled) {
+      return '<div class="tstat-set"><div class="label">' + (which === "heat" ? "Heat to" : "Cool to") + '</div><div class="tstat-ctl">' +
+        '<button class="btn secondary sm" type="button" data-nest-step="' + which + '" data-id="' + esc(d.id) + '" data-dir="-1"' + (enabled && !LIVE.busy ? "" : " disabled") + ' aria-label="Lower">&minus;</button>' +
+        '<span class="tstat-val">' + fmtF(val) + "</span>" +
+        '<button class="btn secondary sm" type="button" data-nest-step="' + which + '" data-id="' + esc(d.id) + '" data-dir="1"' + (enabled && !LIVE.busy ? "" : " disabled") + ' aria-label="Raise">+</button>' +
+        "</div></div>";
+    };
+    var sets = "";
+    if (canHeat) sets += step("heat", d.heatSetpointF, true);
+    if (canCool) sets += step("cool", d.coolSetpointF, true);
+    var sub = [modeLabel(mode), hvacLabel(d.hvacStatus), d.online === false ? "Offline" : ""].filter(Boolean).join(" \u00b7 ");
+    return '<section class="card tstat"><div class="tstat-head"><div><h2>' + esc(deviceTitle(d)) + '</h2><div class="muted small">' + esc(sub) + "</div></div>" +
+      '<div class="tstat-now"><div class="value">' + fmtF(d.ambientTempF) + '</div><div class="muted small">' + (d.humidity == null ? "" : "Humidity " + esc(d.humidity) + "%") + "</div></div></div>" +
+      (sets ? '<div class="tstat-sets">' + sets + "</div>" : "") +
+      '<div class="chips mt12">' + modes.map(function (m) {
+        return '<button class="chip' + (m === mode ? " active" : "") + '" type="button" data-nest-mode="' + m + '" data-id="' + esc(d.id) + '"' + (LIVE.busy ? " disabled" : "") + ">" + esc(modeLabel(m)) + "</button>";
+      }).join("") + "</div></section>";
+  }
+
+  function thermostatsBlock() {
+    var list = nestThermostats();
+    var notice = nestNotice();
+    if (notice) return notice;
+    if (!list.length) return '<div class="note">Google Nest is connected, but it reported no thermostats.</div>';
+    return '<div class="grid g2">' + list.map(thermostatCard).join("") + "</div>";
+  }
+
+  function cameraCard(d) {
+    var type = d.type === "DOORBELL" ? "Doorbell" : d.type === "DISPLAY" ? "Display" : "Camera";
+    return '<div class="card stat"><div class="label">' + esc(type) + '</div><div class="value cam-name">' + esc(deviceTitle(d)) + '</div><div class="desc">' +
+      (d.online === null || d.online === undefined ? "Status unknown" : d.online ? "Online" : "Offline") + "</div></div>";
+  }
+
+  function camerasBlock() {
+    var notice = nestNotice();
+    if (notice) return notice;
+    var cams = nestCameras();
+    if (!cams.length) return '<p class="empty">Google Nest is connected, but it reported no cameras or doorbells.</p>';
+    return '<div class="grid g3">' + cams.map(cameraCard).join("") + "</div>";
+  }
+
+  async function nestStep(id, which, dir) {
+    var d = LIVE.devices.filter(function (x) { return x.id === id; })[0];
+    if (!d || LIVE.busy) return;
+    var mode = d.mode;
+    var cur = which === "heat" ? d.heatSetpointF : d.coolSetpointF;
+    if (cur === null || cur === undefined) return;
+    var next = Math.round(Number(cur)) + dir;
+    if (next < 50 || next > 90) return;
+    var payload = { device: id };
+    if (mode === "HEATCOOL") {
+      var heat = which === "heat" ? next : Math.round(Number(d.heatSetpointF));
+      var cool = which === "cool" ? next : Math.round(Number(d.coolSetpointF));
+      if (cool - heat < 3) { toast("Heat and cool setpoints must stay at least 3\u00b0 apart."); return; }
+      payload.command = "SetRange"; payload.heatF = heat; payload.coolF = cool;
+    } else if (mode === "HEAT" && which === "heat") {
+      payload.command = "SetHeat"; payload.heatF = next;
+    } else if (mode === "COOL" && which === "cool") {
+      payload.command = "SetCool"; payload.coolF = next;
+    } else return;
+    await sendNest(payload);
+  }
+
+  async function nestMode(id, mode) {
+    if (LIVE.busy) return;
+    await sendNest({ device: id, command: "SetMode", mode: mode });
+  }
+
+  async function sendNest(payload) {
+    LIVE.busy = true; rerenderLive();
+    var r = await api("nestCommand", payload);
+    LIVE.busy = false;
+    if (r.ok) {
+      if (Array.isArray(r.devices)) LIVE.devices = r.devices; else await loadNest();
+      toast("Nest updated.");
+    } else {
+      toast(apiErrorText(r.error));
+      await loadNest();
+    }
+    rerenderLive();
+  }
+
+  function integrationRow(provider, name, desc, connected) {
+    var right;
+    if (!apiConfigured()) right = '<span class="badge">Backend not deployed</span>';
+    else if (!LIVE.statusKnown) right = '<span class="badge">' + (LIVE.apiError ? "Unavailable" : "Checking\u2026") + "</span>";
+    else if (connected) right = '<span class="badge paid">Connected</span> <button class="btn secondary sm" type="button" data-disconnect="' + provider + '">Disconnect</button>';
+    else right = '<button class="btn sm" type="button" data-connect="' + provider + '">Connect ' + esc(name) + "</button>";
+    return '<div class="row mt"><span class="grow">' + esc(name) + '<div class="muted small">' + esc(desc) + '</div></span><span class="right">' + right + "</span></div>";
+  }
 
   /* ---------- Boot ---------- */
   (async function boot() {
