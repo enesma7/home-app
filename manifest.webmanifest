@@ -1,9 +1,9 @@
 {
-  "name": "HOME APP",
-  "short_name": "HOME APP",
+  "name": "Home",
+  "short_name": "Home",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f5f5f7",
+  "background_color": "#ffffff",
   "theme_color": "#f5f5f7",
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
