@@ -292,6 +292,25 @@
   function isOverdue(b) { return !b.paid && b.due && b.due < todayISO(); }
   function sumIn(list, key, prefix) { return list.filter(function (x) { return String(x[key] || "").indexOf(prefix) === 0; }).reduce(function (a, x) { return a + (Number(x.amount) || 0); }, 0); }
 
+  /* ---------- Overview quick-launch tiles (open the maker's iPhone app; no live lock/garage state) ---------- */
+  var LAUNCH_ICONS = {
+    lock: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="3"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15" r="1.3" fill="currentColor" stroke="none"/><path d="M12 16.2v1.8"/></svg>',
+    garage: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 10.5 12 4l8.5 6.5"/><path d="M5.5 9.5V20h13V9.5"/><rect x="8" y="12" width="8" height="8" rx="1"/><path d="M8 14.7h8M8 17.3h8"/></svg>',
+    open: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8.5 7H17v8.5"/></svg>'
+  };
+  function launchTile(href, icon, title, sub) {
+    return '<a class="card launch-tile" href="' + href + '" aria-label="' + esc(title) + ". Opens the " + esc(sub) + ' app">' +
+      '<span class="launch-top"><span class="launch-icon">' + LAUNCH_ICONS[icon] + '</span><span class="launch-open">' + LAUNCH_ICONS.open + "</span></span>" +
+      '<span class="launch-text"><span class="launch-title">' + esc(title) + '</span><span class="launch-sub">' + esc(sub) + " \u00b7 Open app</span></span></a>";
+  }
+  function launchTilesRow() {
+    // Front door lock: Sifely Smart Lock app (sifely://). Garage: myQ app (iOS scheme myliftmaster://).
+    return '<div class="launch-row">' +
+      launchTile("sifely://", "lock", "Front Door Lock", "Sifely") +
+      launchTile("myliftmaster://", "garage", "Garage Door", "myQ") +
+      "</div>";
+  }
+
   /* ---------- Views ---------- */
   var VIEWS = {};
 
@@ -342,7 +361,7 @@
     var climateSection = LIVE.nestConnected && nestThermostats().length && on("climate")
       ? '<div class="overview-climate">' + thermostatsBlock() + "</div>" : "";
 
-    return '<div class="overview">' + statsHtml + camSection + climateSection +
+    return '<div class="overview">' + launchTilesRow() + camSection + statsHtml + climateSection +
       '<div class="overview-bottom"><div class="overview-lists">' + maintCard + quick + "</div>" + truckCard() + "</div></div>";
   };
 
