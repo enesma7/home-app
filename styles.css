@@ -331,7 +331,7 @@ td { padding: 10px 6px; border-top: 1px solid var(--hairline); vertical-align: m
   gap: 14px;
   align-items: end;
 }
-.overview-lists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; min-width: 0; align-self: start; }
+.overview-lists { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; align-self: start; }
 .truck-card {
   align-self: end;
   justify-self: stretch;
@@ -463,3 +463,54 @@ html[data-theme="dark"] .truck-img { filter: drop-shadow(0 18px 24px rgba(255, 2
 .cam-name { font-size: 20px; }
 .row .right .badge + .btn { margin-left: 6px; }
 button[disabled] { opacity: 0.45; cursor: default; }
+
+/* ---------- Live Nest cameras ---------- */
+.cam-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.cam-section-head h2 { margin: 0; }
+.cam-card { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.cam-screen { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 16px; overflow: hidden; background: #0b0b0d; border: 1px solid var(--inner-border); }
+.cam-video { display: block; width: 100%; height: 100%; object-fit: cover; background: #0b0b0d; }
+.cam-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 16px; color: #d1d1d6; font-size: 14px; background: rgba(11, 11, 13, 0.55); }
+.cam-overlay[hidden], .cam-tap[hidden], .cam-live-dot[hidden] { display: none; }
+.cam-tap { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); border: 1px solid rgba(255, 255, 255, 0.35); background: rgba(255, 255, 255, 0.18); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); color: #fff; border-radius: 999px; padding: 10px 18px; font: inherit; font-weight: 600; cursor: pointer; }
+.cam-live-dot { position: absolute; top: 12px; left: 12px; width: 10px; height: 10px; border-radius: 50%; background: #ff3b30; box-shadow: 0 0 0 4px rgba(255, 59, 48, 0.25); }
+.cam-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 4px; }
+.cam-meta { min-width: 0; }
+.cam-title { font-weight: 700; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cam-actions { display: flex; gap: 8px; padding: 0 4px 2px; }
+
+/* ---------- Overview top with climate dial ---------- */
+
+/* ---------- Nest-style thermostat dial ---------- */
+.dial-card { display: flex; flex-direction: column; align-items: center; }
+.dial-wrap { position: relative; width: min(100%, 320px); aspect-ratio: 1 / 1; margin: 0 auto; }
+.dial-svg, .dial-hit { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.dial-hit { z-index: 2; }
+.dial-ring-hit { fill: none; stroke: transparent; stroke-width: 44; pointer-events: stroke; touch-action: none; cursor: grab; }
+.dial-center-hit { fill: transparent; pointer-events: all; cursor: pointer; touch-action: manipulation; }
+.dial-card.dial-dragging .dial-ring-hit { cursor: grabbing; }
+.dial-bezel-inner { fill: #1c1c1f; }
+.dial-track { fill: none; stroke: rgba(255, 255, 255, 0.12); stroke-width: 6; stroke-linecap: round; }
+.dial-active { fill: none; stroke-width: 6; stroke-linecap: round; }
+.dial-tick { stroke: rgba(255, 255, 255, 0.22); stroke-width: 1.5; }
+.dial-tick.major { stroke: rgba(255, 255, 255, 0.45); stroke-width: 2; }
+.dial-glow { fill: none; stroke: rgba(255, 255, 255, 0.06); stroke-width: 10; }
+.state-heating .dial-glow { stroke: rgba(255, 122, 24, 0.45); }
+.state-cooling .dial-glow { stroke: rgba(10, 132, 255, 0.45); }
+.state-idle .dial-glow { stroke: rgba(255, 255, 255, 0.10); }
+.dial-set { stroke: #fff; stroke-width: 2.5; }
+.dial-set-heat { fill: #ff8a1f; }
+.dial-set-cool { fill: #2f9bff; }
+.dial-set.dragging { stroke-width: 4; }
+.dial-cur { fill: #ffffff; stroke: rgba(0, 0, 0, 0.35); stroke-width: 1.5; }
+.dial-svg text { font-family: var(--font); fill: #f5f5f7; }
+.dial-room { font-size: 15px; font-weight: 600; fill: #d1d1d6; }
+.dial-status { font-size: 13px; font-weight: 600; fill: #a1a1a6; letter-spacing: 0.02em; }
+.state-heating .dial-status { fill: #ffb340; }
+.state-cooling .dial-status { fill: #64d2ff; }
+.dial-temp { font-size: 60px; font-weight: 300; letter-spacing: -0.03em; }
+.dial-target { font-size: 14px; font-weight: 600; fill: #e5e5ea; }
+.dial-hum { font-size: 11.5px; fill: #8e8e93; }
+.dial-steps { justify-content: center; }
+.dial-modes { justify-content: center; }
+.dial-hint { text-align: center; margin-top: 10px; }

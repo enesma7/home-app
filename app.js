@@ -186,6 +186,7 @@
     clearSession();
     LIVE.started = false; LIVE.statusKnown = false; LIVE.teslaConnected = false; LIVE.nestConnected = false;
     LIVE.battery = null; LIVE.devices = [];
+    camStopAll();
     try { if (window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect(); } catch (e) {}
     closeDrawer();
     showGate("Signed out.");
@@ -307,8 +308,7 @@
     if (on("lighting")) stats.push(["Lighting", "Not linked", "No lights are reporting."]);
     if (on("climate")) {
       var th0 = nestThermostats()[0];
-      if (LIVE.nestConnected && th0 && th0.ambientTempF != null) stats.push(["Climate", fmtF(th0.ambientTempF), esc(deviceTitle(th0)) + " · " + esc(modeLabel(th0.mode))]);
-      else stats.push(["Climate", "&mdash;", LIVE.nestConnected ? "Nest reported no thermostat reading." : "No Nest thermostat reading is available."]);
+      if (!(LIVE.nestConnected && th0)) stats.push(["Climate", "&mdash;", LIVE.nestConnected ? "Nest reported no thermostat reading." : "No Nest thermostat reading is available."]);
     }
     if (on("devices")) {
       var liveDeviceCount = LIVE.devices.length + (LIVE.teslaConnected ? 1 : 0);
@@ -334,9 +334,15 @@
       return '<div class="row"><span class="grow">' + esc(x.title) + '</span><span class="right">' + esc(x.due) + "</span></div>";
     }).join("") + "</div>" : '<p class="empty">No maintenance scheduled.</p>') + "</section>";
 
-    return '<div class="overview">' + statsHtml + quick +
-      (LIVE.nestConnected && nestThermostats().length ? '<section class="card"><h2>Climate</h2>' + thermostatsBlock() + "</section>" : "") +
-      '<div class="overview-bottom"><div class="overview-lists">' + maintCard + "</div>" + truckCard() + "</div></div>";
+    var camSection = LIVE.nestConnected && nestCameras().length
+      ? '<section class="card cam-section"><div class="cam-section-head"><h2>Cameras</h2><button class="btn secondary sm" type="button" data-go="security">Security &amp; Cameras</button></div>' + camerasLiveBlock() + "</section>"
+      : "";
+
+    var climateSection = LIVE.nestConnected && nestThermostats().length && on("climate")
+      ? '<div class="overview-climate">' + thermostatsBlock() + "</div>" : "";
+
+    return '<div class="overview">' + statsHtml + camSection + climateSection +
+      '<div class="overview-bottom"><div class="overview-lists">' + maintCard + quick + "</div>" + truckCard() + "</div></div>";
   };
 
   VIEWS.security = function () {
@@ -595,6 +601,7 @@
     document.title = id === "overview" ? "HOME APP" : sectionById(id).label + " · HOME APP";
     closeDrawer();
     window.scrollTo(0, 0);
+    camSyncAfterRender();
   }
 
   /* ---------- File attachments (stored locally as data URLs) ---------- */
@@ -678,6 +685,9 @@
     if (t.hasAttribute("data-wake-truck")) { toast("Waking Cybertruck…"); loadBattery(true).then(rerenderLive); return; }
     if (t.hasAttribute("data-nest-step")) { nestStep(t.getAttribute("data-id"), t.getAttribute("data-nest-step"), Number(t.getAttribute("data-dir"))); return; }
     if (t.hasAttribute("data-nest-mode")) { nestMode(t.getAttribute("data-id"), t.getAttribute("data-nest-mode")); return; }
+    if (t.hasAttribute("data-cam-toggle")) { camToggle(t.getAttribute("data-cam-toggle")); return; }
+    if (t.hasAttribute("data-cam-mute")) { camMute(t.getAttribute("data-cam-mute")); return; }
+    if (t.hasAttribute("data-cam-tap")) { camTap(t.getAttribute("data-cam-tap")); return; }
     if (t.id === "nav-reset") { save("nav.order", []); save("nav.hidden", []); route(); return; }
     if (t.closest("#nav")) { closeDrawer(); return; }
     if (t.hasAttribute("data-quick")) { toast(t.getAttribute("data-quick") + ": no linked integration can confirm this, so nothing was changed."); return; }
@@ -795,6 +805,7 @@
 
   function rerenderLive() {
     if ($("#app").hidden) return;
+    if (DIAL_DRAG) return;
     var a = document.activeElement;
     if (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && $("#view").contains(a)) return;
     var y = window.scrollY;
@@ -802,6 +813,7 @@
     renderNav(); renderPills();
     $("#view").innerHTML = VIEWS[id]();
     window.scrollTo(0, y);
+    camSyncAfterRender();
   }
 
   async function refreshLive() {
@@ -916,7 +928,7 @@
     var r = await api(provider === "tesla" ? "disconnectTesla" : "disconnectNest");
     if (r.ok) {
       if (provider === "tesla") { LIVE.teslaConnected = false; LIVE.battery = null; }
-      else { LIVE.nestConnected = false; LIVE.devices = []; }
+      else { LIVE.nestConnected = false; LIVE.devices = []; camStopAll(); }
       toast(label + " disconnected.");
     } else toast(apiErrorText(r.error));
     rerenderLive();
@@ -944,8 +956,157 @@
     return "";
   }
 
+  function climateTargetText(d) {
+    var h = d.heatSetpointF, c = d.coolSetpointF;
+    var hasH = h !== null && h !== undefined && !isNaN(Number(h));
+    var hasC = c !== null && c !== undefined && !isNaN(Number(c));
+    var mode = d.mode || "";
+    if (mode === "HEAT") return hasH ? "Heat to " + fmtF(h) : "";
+    if (mode === "COOL") return hasC ? "Cool to " + fmtF(c) : "";
+    if (mode === "HEATCOOL") return hasH && hasC ? "Heat " + fmtF(h) + " \u00b7 Cool " + fmtF(c) : hasH ? "Heat to " + fmtF(h) : hasC ? "Cool to " + fmtF(c) : "";
+    // Off (or unknown mode): still show any saved target Nest reports.
+    var saved = [];
+    if (hasH) saved.push("Heat to " + fmtF(h));
+    if (hasC) saved.push("Cool to " + fmtF(c));
+    return saved.join(" \u00b7 ");
+  }
+  function climateStatusText(d) {
+    var mode = d.mode || "";
+    if (!mode) return "";
+    if (mode === "OFF") return "Off";
+    var hv = hvacLabel(d.hvacStatus);
+    return "On \u00b7 " + modeLabel(mode) + (hv && hv !== "Idle" ? " \u00b7 " + hv : "");
+  }
+
+
+  /* ---------- Nest-style circular thermostat dial ---------- */
+  var DIAL_MIN = 50, DIAL_MAX = 90;          // Nest setpoint range used by the -/+ controls
+  var DIAL_START = 135, DIAL_SWEEP = 270;    // degrees, clockwise from lower-left
+
+  function dialNum(v) { return v === null || v === undefined || isNaN(Number(v)) ? null : Number(v); }
+  function dialDeg(v) { var n = dialNum(v); return n === null ? "\u2014" : Math.round(n) + "\u00b0"; }
+  function dialAngle(v) {
+    var n = dialNum(v);
+    if (n === null) return null;
+    var t = (Math.max(DIAL_MIN, Math.min(DIAL_MAX, n)) - DIAL_MIN) / (DIAL_MAX - DIAL_MIN);
+    return DIAL_START + t * DIAL_SWEEP;
+  }
+  function dialXY(cx, cy, r, deg) {
+    var a = deg * Math.PI / 180;
+    return [Math.round((cx + r * Math.cos(a)) * 100) / 100, Math.round((cy + r * Math.sin(a)) * 100) / 100];
+  }
+  function dialArc(cx, cy, r, a0, a1) {
+    var p0 = dialXY(cx, cy, r, a0), p1 = dialXY(cx, cy, r, a1);
+    var large = (a1 - a0) > 180 ? 1 : 0;
+    return "M" + p0[0] + " " + p0[1] + " A" + r + " " + r + " 0 " + large + " 1 " + p1[0] + " " + p1[1];
+  }
+
+  function dialState(d) {
+    var mode = d.mode || "";
+    var hvac = d.hvacStatus || "";
+    if (mode === "OFF" || !mode) return "off";
+    if (hvac === "HEATING") return "heating";
+    if (hvac === "COOLING") return "cooling";
+    return "idle";
+  }
+
+  function dialStatusText(d) {
+    var mode = d.mode || "";
+    if (!mode) return "Status unknown";
+    if (mode === "OFF") return "Off";
+    var hvac = d.hvacStatus || "";
+    if (hvac === "HEATING") return "On \u00b7 Heating";
+    if (hvac === "COOLING") return "On \u00b7 Cooling";
+    return "On \u00b7 " + modeLabel(mode);
+  }
+
+  function dialTargetText(d) {
+    var mode = d.mode || "";
+    var h = dialNum(d.heatSetpointF), c = dialNum(d.coolSetpointF);
+    if (mode === "HEAT") return h === null ? "" : "Set to Heat " + dialDeg(h);
+    if (mode === "COOL") return c === null ? "" : "Set to Cool " + dialDeg(c);
+    if (mode === "HEATCOOL") {
+      if (h !== null && c !== null) return "Heat " + dialDeg(h) + " \u00b7 Cool " + dialDeg(c);
+      if (h !== null) return "Set to Heat " + dialDeg(h);
+      if (c !== null) return "Set to Cool " + dialDeg(c);
+      return "";
+    }
+    var saved = [];
+    if (h !== null) saved.push("Heat " + dialDeg(h));
+    if (c !== null) saved.push("Cool " + dialDeg(c));
+    return saved.length ? "Saved " + saved.join(" \u00b7 ") : "";
+  }
+
+  function dialSvg(d) {
+    var cx = 150, cy = 150;
+    var st = dialState(d);
+    var mode = d.mode || "";
+    var uid = "dl" + String(d.id || "").replace(/[^A-Za-z0-9]/g, "").slice(-12) + Math.random().toString(36).slice(2, 6);
+    var cur = dialNum(d.ambientTempF), heat = dialNum(d.heatSetpointF), cool = dialNum(d.coolSetpointF);
+    var showHeat = heat !== null && (mode === "HEAT" || mode === "HEATCOOL" || mode === "OFF");
+    var showCool = cool !== null && (mode === "COOL" || mode === "HEATCOOL" || mode === "OFF");
+
+    var ticks = "";
+    for (var i = 0; i <= 40; i++) {
+      var ang = DIAL_START + (i / 40) * DIAL_SWEEP;
+      var major = i % 5 === 0;
+      var a = dialXY(cx, cy, major ? 112 : 116, ang), b = dialXY(cx, cy, 122, ang);
+      ticks += '<line class="dial-tick' + (major ? " major" : "") + '" x1="' + a[0] + '" y1="' + a[1] + '" x2="' + b[0] + '" y2="' + b[1] + '"/>';
+    }
+
+    var active = "";
+    if (st !== "off" && cur !== null) {
+      var ca = dialAngle(cur);
+      var target = st === "cooling" || (mode === "COOL") ? cool : heat;
+      var ta = target !== null && mode !== "HEATCOOL" ? dialAngle(target) : null;
+      var from = DIAL_START, to = ca;
+      if (ta !== null) { from = Math.min(ca, ta); to = Math.max(ca, ta); }
+      if (to - from > 0.5) active = '<path class="dial-active" d="' + dialArc(cx, cy, 128, from, to) + '"/>';
+    }
+
+    function marker(v, cls, r) {
+      var ang = dialAngle(v);
+      if (ang === null) return "";
+      var p = dialXY(cx, cy, 128, ang);
+      return '<circle class="' + cls + '" cx="' + p[0] + '" cy="' + p[1] + '" r="' + r + '"/>';
+    }
+    var marks = "";
+    if (showHeat) marks += marker(heat, "dial-set dial-set-heat", 7);
+    if (showCool) marks += marker(cool, "dial-set dial-set-cool", 7);
+    if (cur !== null) marks += marker(cur, "dial-cur", 5);
+
+    var room = deviceTitle(d);
+    var status = dialStatusText(d) + (d.online === false ? " \u00b7 Offline" : "");
+    var target = dialTargetText(d);
+    var hum = d.humidity == null ? "" : "Humidity " + d.humidity + "%";
+
+    return '<svg class="dial-svg state-' + st + '" viewBox="0 0 300 300" role="img" aria-label="' +
+      esc(room + ": " + status + ", currently " + dialDeg(cur) + (target ? ", " + target : "")) + '">' +
+      "<defs>" +
+        '<linearGradient id="' + uid + 'b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f4f6"/><stop offset="0.25" stop-color="#9a9aa0"/><stop offset="0.5" stop-color="#e6e6ea"/><stop offset="0.75" stop-color="#7d7d84"/><stop offset="1" stop-color="#cfcfd4"/></linearGradient>' +
+        '<radialGradient id="' + uid + 'f" cx="0.5" cy="0.38" r="0.7"><stop offset="0" stop-color="#2a2a2e"/><stop offset="1" stop-color="#0b0b0d"/></radialGradient>' +
+        '<linearGradient id="' + uid + 'h" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffb340"/><stop offset="1" stop-color="#ff6a00"/></linearGradient>' +
+        '<linearGradient id="' + uid + 'c" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#64d2ff"/><stop offset="1" stop-color="#0a84ff"/></linearGradient>' +
+      "</defs>" +
+      '<circle class="dial-glow" cx="150" cy="150" r="140"/>' +
+      '<circle class="dial-bezel" cx="150" cy="150" r="144" fill="url(#' + uid + 'b)"/>' +
+      '<circle class="dial-bezel-inner" cx="150" cy="150" r="136"/>' +
+      '<circle class="dial-face" cx="150" cy="150" r="134" fill="url(#' + uid + 'f)"/>' +
+      '<path class="dial-track" d="' + dialArc(cx, cy, 128, DIAL_START, DIAL_START + DIAL_SWEEP) + '"/>' +
+      active.replace('class="dial-active"', 'class="dial-active" stroke="url(#' + uid + (st === "cooling" ? "c" : "h") + ')"') +
+      ticks + marks +
+      '<text class="dial-room" x="150" y="104" text-anchor="middle">' + esc(room) + "</text>" +
+      '<text class="dial-status" x="150" y="126" text-anchor="middle">' + esc(status) + "</text>" +
+      '<text class="dial-temp" x="150" y="184" text-anchor="middle">' + esc(dialDeg(cur)) + "</text>" +
+      '<text class="dial-target" x="150" y="212" text-anchor="middle">' + esc(target) + "</text>" +
+      '<text class="dial-hum" x="150" y="232" text-anchor="middle">' + esc(hum) + "</text>" +
+      "</svg>";
+  }
+
+
   function thermostatCard(d) {
     var mode = d.mode || "";
+    if (mode && mode !== "OFF") save("nest.lastMode." + d.id, mode);
     var canHeat = mode === "HEAT" || mode === "HEATCOOL";
     var canCool = mode === "COOL" || mode === "HEATCOOL";
     var modes = (d.availableModes && d.availableModes.length ? d.availableModes : ["HEAT", "COOL", "HEATCOOL", "OFF"])
@@ -960,13 +1121,20 @@
     var sets = "";
     if (canHeat) sets += step("heat", d.heatSetpointF, true);
     if (canCool) sets += step("cool", d.coolSetpointF, true);
-    var sub = [modeLabel(mode), hvacLabel(d.hvacStatus), d.online === false ? "Offline" : ""].filter(Boolean).join(" \u00b7 ");
-    return '<section class="card tstat"><div class="tstat-head"><div><h2>' + esc(deviceTitle(d)) + '</h2><div class="muted small">' + esc(sub) + "</div></div>" +
-      '<div class="tstat-now"><div class="value">' + fmtF(d.ambientTempF) + '</div><div class="muted small">' + (d.humidity == null ? "" : "Humidity " + esc(d.humidity) + "%") + "</div></div></div>" +
-      (sets ? '<div class="tstat-sets">' + sets + "</div>" : "") +
-      '<div class="chips mt12">' + modes.map(function (m) {
+    var hint = mode === "OFF" ? "Tap the dial center to turn on" : "Drag a dial knob to change the target \u00b7 tap the center to turn off";
+    return '<section class="card tstat dial-card" data-dial-id="' + esc(d.id) + '" data-mode="' + esc(mode) + '"' +
+      ' data-heat="' + esc(d.heatSetpointF == null ? "" : d.heatSetpointF) + '" data-cool="' + esc(d.coolSetpointF == null ? "" : d.coolSetpointF) + '">' +
+      '<div class="dial-wrap">' + dialSvg(d) +
+        '<svg class="dial-hit" viewBox="0 0 300 300" aria-hidden="true">' +
+          '<circle class="dial-ring-hit" cx="150" cy="150" r="128" data-dial-ring="' + esc(d.id) + '"/>' +
+          '<circle class="dial-center-hit" cx="150" cy="150" r="98" data-dial-center="' + esc(d.id) + '" role="button" aria-label="Turn thermostat on or off"/>' +
+        "</svg>" +
+      "</div>" +
+      (sets ? '<div class="tstat-sets dial-steps">' + sets + "</div>" : "") +
+      '<div class="chips mt12 dial-modes">' + modes.map(function (m) {
         return '<button class="chip' + (m === mode ? " active" : "") + '" type="button" data-nest-mode="' + m + '" data-id="' + esc(d.id) + '"' + (LIVE.busy ? " disabled" : "") + ">" + esc(modeLabel(m)) + "</button>";
-      }).join("") + "</div></section>";
+      }).join("") + "</div>" +
+      '<p class="muted small dial-hint">' + esc(hint) + "</p></section>";
   }
 
   function thermostatsBlock() {
@@ -988,7 +1156,7 @@
     if (notice) return notice;
     var cams = nestCameras();
     if (!cams.length) return '<p class="empty">Google Nest is connected, but it reported no cameras or doorbells.</p>';
-    return '<div class="grid g3">' + cams.map(cameraCard).join("") + "</div>";
+    return camerasLiveBlock();
   }
 
   async function nestStep(id, which, dir) {
@@ -1039,6 +1207,492 @@
     else if (connected) right = '<span class="badge paid">Connected</span> <button class="btn secondary sm" type="button" data-disconnect="' + provider + '">Disconnect</button>';
     else right = '<button class="btn sm" type="button" data-connect="' + provider + '">Connect ' + esc(name) + "</button>";
     return '<div class="row mt"><span class="grow">' + esc(name) + '<div class="muted small">' + esc(desc) + '</div></span><span class="right">' + right + "</span></div>";
+  }
+
+
+  /* ---------- Nest live cameras (WebRTC via SDM CameraLiveStream) ---------- */
+  var CAM = {};            // device id -> stream session
+  var CAM_STOPPED = {};    // device id -> user pressed Stop (no auto-restart until Play)
+  var CAM_ICE = [{ urls: "stun:stun.l.google.com:19302" }];
+
+  function camSession(id) {
+    if (!CAM[id]) CAM[id] = { state: "idle", pc: null, stream: null, sid: null, expiresAt: null, timer: null,
+      muted: true, msg: "", needsTap: false, gen: 0, hasVideo: false };
+    return CAM[id];
+  }
+  function camById(id) {
+    var l = nestCameras();
+    for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i];
+    return null;
+  }
+  // protocols unknown (older backend not yet redeployed) -> try WebRTC and report honestly if Nest refuses.
+  function camSupportsWebRtc(d) {
+    if (!d) return false;
+    if (d.supportsWebRtc === true) return true;
+    if (Array.isArray(d.protocols)) return d.protocols.indexOf("WEB_RTC") >= 0;
+    return true;
+  }
+  function camRtspOnly(d) {
+    return Array.isArray(d && d.protocols) && d.protocols.length > 0 && d.protocols.indexOf("WEB_RTC") < 0;
+  }
+  function camSectionActive() {
+    var id = currentSection();
+    return (id === "overview" || id === "security") && !$("#app").hidden;
+  }
+  function camCardsOnPage() { return $$("[data-cam-id]").length > 0; }
+
+  function camBadge(s, d) {
+    if (camRtspOnly(d)) return ["RTSP only", ""];
+    if (d && d.online === false) return ["Offline", "overdue"];
+    switch (s.state) {
+      case "live": return ["Live", "paid"];
+      case "connecting": return ["Connecting\u2026", ""];
+      case "error": return ["Unavailable", "overdue"];
+      case "stopped": return ["Stopped", ""];
+      default: return ["Ready", ""];
+    }
+  }
+
+  function camCardHtml(d) {
+    var s = camSession(d.id);
+    var type = d.type === "DOORBELL" ? "Doorbell" : d.type === "DISPLAY" ? "Display" : "Camera";
+    var b = camBadge(s, d);
+    var rtsp = camRtspOnly(d);
+    var running = s.state === "live" || s.state === "connecting";
+    var room = d.room && d.room !== d.name ? d.room : "";
+    var sub = [type, room, d.online === false ? "Offline" : ""].filter(Boolean).join(" \u00b7 ");
+    var overlay = "";
+    if (rtsp) overlay = "This camera only offers an RTSP stream, which web browsers cannot play directly.";
+    else if (s.msg) overlay = s.msg;
+    else if (s.state === "stopped") overlay = "Stopped";
+    else if (s.state === "idle") overlay = "Tap Play to start";
+    return '<article class="card cam-card" data-cam-id="' + esc(d.id) + '">' +
+      '<div class="cam-screen">' +
+        '<video class="cam-video" data-cam-video="' + esc(d.id) + '" autoplay playsinline muted></video>' +
+        '<span class="cam-overlay" data-cam-overlay' + (overlay && !(s.state === "live") ? "" : " hidden") + '>' + esc(overlay) + "</span>" +
+        '<button class="cam-tap" type="button" data-cam-tap="' + esc(d.id) + '"' + (s.needsTap ? "" : " hidden") + ">Tap to play</button>" +
+        '<span class="cam-live-dot" data-cam-dot' + (s.state === "live" ? "" : " hidden") + "></span>" +
+      "</div>" +
+      '<div class="cam-foot">' +
+        '<div class="cam-meta"><div class="cam-title">' + esc(d.name || deviceTitle(d)) + '</div><div class="muted small">' + esc(sub) + "</div></div>" +
+        '<span class="badge' + (b[1] ? " " + b[1] : "") + '" data-cam-badge>' + esc(b[0]) + "</span>" +
+      "</div>" +
+      '<div class="cam-actions">' +
+        '<button class="btn secondary sm" type="button" data-cam-toggle="' + esc(d.id) + '"' + (rtsp ? " disabled" : "") + ">" + (running ? "Stop" : "Play") + "</button>" +
+        '<button class="btn secondary sm" type="button" data-cam-mute="' + esc(d.id) + '"' + (rtsp ? " disabled" : "") + ">" + (s.muted ? "Unmute" : "Mute") + "</button>" +
+      "</div></article>";
+  }
+
+  function camerasLiveBlock() {
+    var cams = nestCameras();
+    return '<div class="grid ' + (cams.length === 1 ? "g1" : "g2") + ' cam-grid">' + cams.map(camCardHtml).join("") + "</div>";
+  }
+
+  function camUpdateUi(id) {
+    var d = camById(id);
+    $$("[data-cam-id]").forEach(function (card) {
+      if (card.getAttribute("data-cam-id") !== id) return;
+      var s = camSession(id);
+      var b = camBadge(s, d);
+      var badge = $("[data-cam-badge]", card);
+      if (badge) { badge.textContent = b[0]; badge.className = "badge" + (b[1] ? " " + b[1] : ""); }
+      var running = s.state === "live" || s.state === "connecting";
+      var tg = $("[data-cam-toggle]", card); if (tg) tg.textContent = running ? "Stop" : "Play";
+      var mu = $("[data-cam-mute]", card); if (mu) mu.textContent = s.muted ? "Unmute" : "Mute";
+      var ov = $("[data-cam-overlay]", card);
+      if (ov) {
+        var txt = "";
+        if (camRtspOnly(d)) txt = "This camera only offers an RTSP stream, which web browsers cannot play directly.";
+        else if (s.msg) txt = s.msg;
+        else if (s.state === "stopped") txt = "Stopped";
+        else if (s.state === "idle") txt = "Tap Play to start";
+        else if (s.state === "connecting") txt = "Connecting\u2026";
+        ov.textContent = txt;
+        ov.hidden = !txt || (s.state === "live" && s.hasVideo);
+      }
+      var tap = $("[data-cam-tap]", card); if (tap) tap.hidden = !s.needsTap;
+      var dot = $("[data-cam-dot]", card); if (dot) dot.hidden = s.state !== "live";
+      card.classList.toggle("is-live", s.state === "live");
+    });
+  }
+
+  function camAttach(id) {
+    var s = camSession(id);
+    $$("video[data-cam-video]").forEach(function (v) {
+      if (v.getAttribute("data-cam-video") !== id) return;
+      v.muted = s.muted;
+      if (s.stream && v.srcObject !== s.stream) v.srcObject = s.stream;
+      if (!s.stream && v.srcObject) v.srcObject = null;
+      if (s.stream) camPlayVideo(id, v);
+    });
+  }
+  function camPlayVideo(id, v) {
+    var s = camSession(id);
+    var p;
+    try { p = v.play(); } catch (e) { p = null; }
+    if (p && p.then) p.then(function () { if (s.needsTap) { s.needsTap = false; camUpdateUi(id); } })
+      .catch(function () { s.needsTap = true; camUpdateUi(id); });
+  }
+
+  function camWaitIce(pc, ms) {
+    if (pc.iceGatheringState === "complete") return Promise.resolve();
+    return new Promise(function (resolve) {
+      var t = setTimeout(done, ms);
+      function done() { clearTimeout(t); pc.removeEventListener("icegatheringstatechange", chk); resolve(); }
+      function chk() { if (pc.iceGatheringState === "complete") done(); }
+      pc.addEventListener("icegatheringstatechange", chk);
+    });
+  }
+
+  function camErrorText(r) {
+    if (r && r.error === "unknown_action") return "Live streaming needs the updated backend to be deployed.";
+    if (r && r.error === "nest_reauth_required") return "Google Nest needs to be reconnected.";
+    if (r && r.detail === "FAILED_PRECONDITION") return "Nest says this camera is not available for streaming right now (it may be offline or turned off).";
+    if (r && r.detail === "PERMISSION_DENIED") return "Nest denied camera access. Check the camera permissions granted to HOME APP in Google's partner connections.";
+    return "Could not start the live feed" + (r && r.detail ? " (" + r.detail + ")" : "") + ".";
+  }
+
+  async function camStart(id) {
+    var d = camById(id);
+    if (!d || camRtspOnly(d)) { camUpdateUi(id); return; }
+    var s = camSession(id);
+    if (s.state === "connecting" || s.state === "live") return;
+    if (!window.RTCPeerConnection) { s.state = "error"; s.msg = "This browser does not support live video (WebRTC)."; camUpdateUi(id); return; }
+    var gen = ++s.gen;
+    s.state = "connecting"; s.msg = ""; s.needsTap = false; s.hasVideo = false;
+    camUpdateUi(id);
+
+    var pc = new RTCPeerConnection({ iceServers: CAM_ICE });
+    s.pc = pc;
+    var ms = new MediaStream();
+    s.stream = ms;
+    pc.ontrack = function (ev) {
+      if (s.gen !== gen) return;
+      var tracks = ev.streams && ev.streams[0] ? ev.streams[0].getTracks() : [ev.track];
+      tracks.forEach(function (t) { if (ms.getTracks().indexOf(t) < 0) ms.addTrack(t); });
+      if (ev.track && ev.track.kind === "video") {
+        s.hasVideo = true;
+        ev.track.onunmute = function () { if (s.gen === gen) { s.state = "live"; camUpdateUi(id); } };
+      }
+      camAttach(id);
+    };
+    pc.onconnectionstatechange = function () {
+      if (s.gen !== gen) return;
+      if (pc.connectionState === "connected") { s.state = "live"; camUpdateUi(id); }
+      else if (pc.connectionState === "failed") {
+        camStop(id, { keepState: true });
+        s.state = "error"; s.msg = "The live connection to this camera failed. Tap Play to retry.";
+        camUpdateUi(id);
+      }
+    };
+    // SDM requires the offer in this exact order: audio (recvonly), video (recvonly), then a data channel.
+    pc.addTransceiver("audio", { direction: "recvonly" });
+    pc.addTransceiver("video", { direction: "recvonly" });
+    pc.createDataChannel("dataSendChannel");
+
+    try {
+      var offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await camWaitIce(pc, 3000);
+      if (s.gen !== gen) return;
+      var sdp = pc.localDescription && pc.localDescription.sdp;
+      if (!sdp) throw new Error("no_sdp");
+      var r = await api("nestWebRtcStart", { device: id, offerSdp: sdp });
+      if (s.gen !== gen) {
+        if (r && r.ok && r.mediaSessionId) api("nestWebRtcStop", { device: id, mediaSessionId: r.mediaSessionId });
+        return;
+      }
+      if (!r.ok || !r.answerSdp) {
+        camClosePc(s);
+        s.state = "error"; s.msg = camErrorText(r);
+        camUpdateUi(id);
+        return;
+      }
+      s.sid = r.mediaSessionId;
+      s.expiresAt = r.expiresAt || null;
+      await pc.setRemoteDescription({ type: "answer", sdp: r.answerSdp });
+      if (s.gen !== gen) return;
+      camAttach(id);
+      camScheduleExtend(id, gen, false);
+    } catch (e) {
+      if (s.gen !== gen) return;
+      camStop(id, { keepState: true });
+      s.state = "error"; s.msg = "Could not start the live feed.";
+      camUpdateUi(id);
+    }
+  }
+
+  function camScheduleExtend(id, gen, retried) {
+    var s = camSession(id);
+    clearTimeout(s.timer);
+    var exp = s.expiresAt ? Date.parse(s.expiresAt) : NaN;
+    var delay = isNaN(exp) ? 4 * 60 * 1000 : exp - Date.now() - 60 * 1000;
+    delay = Math.max(15 * 1000, Math.min(delay, 4.5 * 60 * 1000));
+    s.timer = setTimeout(function () { camExtend(id, gen); }, delay);
+  }
+
+  async function camExtend(id, gen) {
+    var s = camSession(id);
+    if (s.gen !== gen || !s.sid) return;
+    var r = await api("nestWebRtcExtend", { device: id, mediaSessionId: s.sid });
+    if (s.gen !== gen) return;
+    if (r.ok) {
+      if (r.mediaSessionId) s.sid = r.mediaSessionId;
+      s.expiresAt = r.expiresAt || null;
+      camScheduleExtend(id, gen, false);
+      return;
+    }
+    // Battery doorbells can't extend a WebRTC session: restart it with a fresh offer instead.
+    var exp = s.expiresAt ? Date.parse(s.expiresAt) : NaN;
+    if (!isNaN(exp) && exp - Date.now() < 20 * 1000 || r.detail === "FAILED_PRECONDITION") {
+      camStop(id, { keepState: true });
+      s.state = "idle";
+      camStart(id);
+      return;
+    }
+    camScheduleExtendRetry(id, gen);
+  }
+  function camScheduleExtendRetry(id, gen) {
+    var s = camSession(id);
+    clearTimeout(s.timer);
+    s.timer = setTimeout(function () { camExtend(id, gen); }, 20 * 1000);
+  }
+
+  function camClosePc(s) {
+    if (s.pc) {
+      try { s.pc.ontrack = null; s.pc.onconnectionstatechange = null; s.pc.close(); } catch (e) {}
+    }
+    if (s.stream) { try { s.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} }
+    s.pc = null; s.stream = null;
+  }
+
+  function camStop(id, opts) {
+    opts = opts || {};
+    var s = camSession(id);
+    s.gen++;
+    clearTimeout(s.timer); s.timer = null;
+    var sid = s.sid; s.sid = null;
+    camClosePc(s);
+    s.needsTap = false; s.hasVideo = false;
+    if (!opts.keepState) { s.state = "stopped"; s.msg = ""; }
+    if (sid) {
+      if (opts.unload && navigator.sendBeacon) {
+        try {
+          var sess = readSession();
+          if (sess) navigator.sendBeacon(API_URL, new Blob([JSON.stringify({ idToken: sess.cred, action: "nestWebRtcStop", device: id, mediaSessionId: sid })], { type: "text/plain;charset=utf-8" }));
+        } catch (e) {}
+      } else api("nestWebRtcStop", { device: id, mediaSessionId: sid });
+    }
+    camAttach(id);
+    if (!opts.silent) camUpdateUi(id);
+  }
+
+  function camStopAll(opts) {
+    Object.keys(CAM).forEach(function (id) {
+      var s = CAM[id];
+      if (s.pc || s.sid || s.state === "connecting" || s.state === "live") {
+        camStop(id, Object.assign({ silent: true }, opts || {}));
+        if (!CAM_STOPPED[id]) s.state = "idle";
+      }
+    });
+  }
+
+  // Called after every view render (route / rerenderLive): re-attach streams and auto-start on Overview/Security.
+  function camSyncAfterRender() {
+    if (!camSectionActive() || !camCardsOnPage()) {
+      camStopAll();
+      return;
+    }
+    if (!LIVE.nestConnected) { camStopAll(); return; }
+    nestCameras().forEach(function (d) {
+      var s = camSession(d.id);
+      camAttach(d.id);
+      camUpdateUi(d.id);
+      if (camRtspOnly(d) || CAM_STOPPED[d.id]) return;
+      if (s.state === "idle") camStart(d.id);
+    });
+  }
+
+  function camToggle(id) {
+    var s = camSession(id);
+    if (s.state === "live" || s.state === "connecting") { CAM_STOPPED[id] = true; camStop(id); }
+    else { delete CAM_STOPPED[id]; s.state = "idle"; s.msg = ""; camStart(id); }
+  }
+  function camMute(id) {
+    var s = camSession(id);
+    s.muted = !s.muted;
+    $$("video[data-cam-video]").forEach(function (v) { if (v.getAttribute("data-cam-video") === id) { v.muted = s.muted; if (!s.muted) camPlayVideo(id, v); } });
+    camUpdateUi(id);
+  }
+  function camTap(id) {
+    var s = camSession(id);
+    $$("video[data-cam-video]").forEach(function (v) { if (v.getAttribute("data-cam-video") === id) camPlayVideo(id, v); });
+    s.needsTap = false; camUpdateUi(id);
+  }
+
+  window.addEventListener("pagehide", function () { camStopAll({ unload: true }); });
+  document.addEventListener("visibilitychange", function () {
+    // Stop streams while the app is in the background to save camera battery/bandwidth; resume on return.
+    if (document.hidden) camStopAll();
+    else if (camSectionActive()) { Object.keys(CAM).forEach(function (id) { if (CAM[id].state === "stopped" && !CAM_STOPPED[id]) CAM[id].state = "idle"; }); camSyncAfterRender(); }
+  });
+
+
+  /* ---------- Dial interaction: drag ring knobs, tap center to toggle On/Off ---------- */
+  var DIAL_DRAG = null;
+
+  function dialCardOf(el) { return el && el.closest ? el.closest("[data-dial-id]") : null; }
+  function dialPointerAngle(svg, ev) {
+    var r = svg.getBoundingClientRect();
+    var x = (ev.clientX - r.left) / r.width * 300 - 150;
+    var y = (ev.clientY - r.top) / r.height * 300 - 150;
+    var a = Math.atan2(y, x) * 180 / Math.PI;
+    return { angle: a < 0 ? a + 360 : a, dist: Math.sqrt(x * x + y * y) };
+  }
+  function dialAngleToTemp(a) {
+    // Map angle onto the 270-degree sweep starting at 135deg.
+    var rel = a - DIAL_START;
+    if (rel < 0) rel += 360;
+    if (rel > DIAL_SWEEP) rel = (rel - DIAL_SWEEP) < (360 - rel) ? DIAL_SWEEP : 0; // in the bottom gap: snap to nearest end
+    return Math.round(DIAL_MIN + (rel / DIAL_SWEEP) * (DIAL_MAX - DIAL_MIN));
+  }
+  function dialAngleDiff(a, b) { var d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; }
+
+  function dialPickKnob(card, angle) {
+    var mode = card.getAttribute("data-mode");
+    var heat = dialNum(card.getAttribute("data-heat") === "" ? null : card.getAttribute("data-heat"));
+    var cool = dialNum(card.getAttribute("data-cool") === "" ? null : card.getAttribute("data-cool"));
+    if (mode === "HEAT") return heat === null ? null : "heat";
+    if (mode === "COOL") return cool === null ? null : "cool";
+    if (mode === "HEATCOOL") {
+      if (heat === null) return cool === null ? null : "cool";
+      if (cool === null) return "heat";
+      return dialAngleDiff(angle, dialAngle(heat)) <= dialAngleDiff(angle, dialAngle(cool)) ? "heat" : "cool";
+    }
+    return null; // Off: ring drag does nothing
+  }
+
+  function dialPreview(card, which, temp) {
+    var svg = $(".dial-svg", card);
+    if (!svg) return;
+    var heat = dialNum(card.getAttribute("data-heat") === "" ? null : card.getAttribute("data-heat"));
+    var cool = dialNum(card.getAttribute("data-cool") === "" ? null : card.getAttribute("data-cool"));
+    if (which === "heat") heat = temp; else cool = temp;
+    var cls = which === "heat" ? ".dial-set-heat" : ".dial-set-cool";
+    var m = $(cls, svg);
+    if (m) { var p = dialXY(150, 150, 128, dialAngle(temp)); m.setAttribute("cx", p[0]); m.setAttribute("cy", p[1]); m.classList.add("dragging"); }
+    var t = $(".dial-target", svg);
+    if (t) {
+      var mode = card.getAttribute("data-mode");
+      if (mode === "HEAT") t.textContent = "Set to Heat " + temp + "\u00b0";
+      else if (mode === "COOL") t.textContent = "Set to Cool " + temp + "\u00b0";
+      else if (mode === "HEATCOOL") t.textContent = "Heat " + (heat === null ? "\u2014" : Math.round(heat) + "\u00b0") + " \u00b7 Cool " + (cool === null ? "\u2014" : Math.round(cool) + "\u00b0");
+    }
+    var vals = $$(".tstat-set", card);
+    vals.forEach(function (s) {
+      var lbl = $(".label", s), v = $(".tstat-val", s);
+      if (lbl && v && ((which === "heat" && lbl.textContent === "Heat to") || (which === "cool" && lbl.textContent === "Cool to"))) v.textContent = temp + "\u00b0";
+    });
+  }
+
+  document.addEventListener("pointerdown", function (ev) {
+    var ring = ev.target.closest && ev.target.closest("[data-dial-ring]");
+    if (!ring) return;
+    var card = dialCardOf(ring);
+    if (!card || LIVE.busy) return;
+    var svg = ring.ownerSVGElement;
+    var pa = dialPointerAngle(svg, ev);
+    var which = dialPickKnob(card, pa.angle);
+    if (!which) return;
+    ev.preventDefault();
+    var startVal = dialNum(card.getAttribute(which === "heat" ? "data-heat" : "data-cool"));
+    DIAL_DRAG = { id: card.getAttribute("data-dial-id"), card: card, which: which, pointerId: ev.pointerId, start: startVal === null ? null : Math.round(startVal), value: startVal === null ? null : Math.round(startVal), moved: false };
+    try { ring.setPointerCapture(ev.pointerId); } catch (e) {}
+    card.classList.add("dial-dragging");
+  });
+
+  document.addEventListener("pointermove", function (ev) {
+    if (!DIAL_DRAG || ev.pointerId !== DIAL_DRAG.pointerId) return;
+    var svg = $(".dial-hit", DIAL_DRAG.card);
+    if (!svg) return;
+    ev.preventDefault();
+    var pa = dialPointerAngle(svg, ev);
+    var temp = dialAngleToTemp(pa.angle);
+    var card = DIAL_DRAG.card;
+    if (card.getAttribute("data-mode") === "HEATCOOL") {
+      var other = dialNum(card.getAttribute(DIAL_DRAG.which === "heat" ? "data-cool" : "data-heat"));
+      if (other !== null) {
+        other = Math.round(other);
+        if (DIAL_DRAG.which === "heat" && temp > other - 3) temp = other - 3;
+        if (DIAL_DRAG.which === "cool" && temp < other + 3) temp = other + 3;
+      }
+    }
+    temp = Math.max(DIAL_MIN, Math.min(DIAL_MAX, temp));
+    if (temp !== DIAL_DRAG.value) DIAL_DRAG.moved = true;
+    DIAL_DRAG.value = temp;
+    dialPreview(card, DIAL_DRAG.which, temp);
+  });
+
+  async function dialEndDrag(ev, commit) {
+    if (!DIAL_DRAG || (ev && ev.pointerId !== DIAL_DRAG.pointerId)) return;
+    var dg = DIAL_DRAG;
+    DIAL_DRAG = null;
+    dg.card.classList.remove("dial-dragging");
+    if (!commit || !dg.moved || dg.value === null || dg.value === dg.start) { rerenderLive(); return; }
+    await nestSetTarget(dg.id, dg.which, dg.value);
+  }
+  document.addEventListener("pointerup", function (ev) { dialEndDrag(ev, true); });
+  document.addEventListener("pointercancel", function (ev) { dialEndDrag(ev, false); });
+
+  // Center tap toggles Off <-> last active mode. Ring drags never reach this (different hit circle).
+  var DIAL_TAP = null;
+  document.addEventListener("pointerdown", function (ev) {
+    var c = ev.target.closest && ev.target.closest("[data-dial-center]");
+    if (!c) return;
+    DIAL_TAP = { id: c.getAttribute("data-dial-center"), x: ev.clientX, y: ev.clientY, pointerId: ev.pointerId };
+  });
+  document.addEventListener("pointerup", function (ev) {
+    if (!DIAL_TAP || ev.pointerId !== DIAL_TAP.pointerId) return;
+    var tap = DIAL_TAP; DIAL_TAP = null;
+    var c = ev.target.closest && ev.target.closest("[data-dial-center]");
+    if (!c || c.getAttribute("data-dial-center") !== tap.id) return;
+    if (Math.abs(ev.clientX - tap.x) > 10 || Math.abs(ev.clientY - tap.y) > 10) return;
+    dialTogglePower(tap.id);
+  });
+
+  async function dialTogglePower(id) {
+    if (LIVE.busy || DIAL_DRAG) return;
+    var d = LIVE.devices.filter(function (x) { return x.id === id; })[0];
+    if (!d) return;
+    var avail = (d.availableModes && d.availableModes.length) ? d.availableModes : ["HEAT", "COOL", "HEATCOOL", "OFF"];
+    if (d.mode && d.mode !== "OFF") {
+      save("nest.lastMode." + id, d.mode);
+      await nestMode(id, "OFF");
+      return;
+    }
+    var last = load("nest.lastMode." + id, "HEATCOOL");
+    if (["HEAT", "COOL", "HEATCOOL"].indexOf(last) < 0) last = "HEATCOOL";
+    if (avail.indexOf(last) < 0) last = ["HEATCOOL", "HEAT", "COOL"].filter(function (m) { return avail.indexOf(m) >= 0; })[0] || last;
+    await nestMode(id, last);
+  }
+
+  async function nestSetTarget(id, which, value) {
+    var d = LIVE.devices.filter(function (x) { return x.id === id; })[0];
+    if (!d || LIVE.busy) return;
+    var mode = d.mode;
+    var payload = { device: id };
+    value = Math.round(Number(value));
+    if (mode === "HEATCOOL") {
+      var heat = which === "heat" ? value : Math.round(Number(d.heatSetpointF));
+      var cool = which === "cool" ? value : Math.round(Number(d.coolSetpointF));
+      if (cool - heat < 3) { toast("Heat and cool setpoints must stay at least 3\u00b0 apart."); rerenderLive(); return; }
+      payload.command = "SetRange"; payload.heatF = heat; payload.coolF = cool;
+    } else if (mode === "HEAT" && which === "heat") {
+      payload.command = "SetHeat"; payload.heatF = value;
+    } else if (mode === "COOL" && which === "cool") {
+      payload.command = "SetCool"; payload.coolF = value;
+    } else { rerenderLive(); return; }
+    await sendNest(payload);
   }
 
   /* ---------- Boot ---------- */
