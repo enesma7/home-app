@@ -664,3 +664,31 @@ html[data-theme="dark"] .sub-list { box-shadow: inset 0 0 0 1px rgba(255,255,255
   .sub-ico { width: 38px; height: 38px; border-radius: 11px; }
   .sub-details { padding-left: 14px; }
 }
+
+/* ---------- Billing: home loan ---------- */
+.loan-card { gap: 0; }
+.loan-toggle { display: flex; flex-direction: column; gap: 12px; width: 100%; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.loan-head-right { display: flex; align-items: center; gap: 12px; }
+.sub-chev.up { transform: rotate(-135deg); }
+.loan-balance-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.loan-countdown { text-align: right; }
+.loan-cd-val { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+.loan-progress { height: 10px; border-radius: 999px; background: var(--chip); overflow: hidden; box-shadow: inset 0 1px 2px rgba(0,0,0,.08); }
+.loan-progress span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #34c759, #30b0c7); transition: width .4s ease; }
+.loan-progress-labels { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--muted); margin-top: -6px; }
+.loan-next { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 16px; background: var(--glass); box-shadow: inset 0 0 0 1px var(--hairline); }
+.loan-next-date { font-size: 16px; font-weight: 600; }
+.loan-next-amt { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.loan-split { display: flex; height: 12px; border-radius: 999px; overflow: hidden; gap: 2px; }
+.loan-seg { display: block; height: 100%; }
+.loan-p { background: #4f9d69; }
+.loan-i { background: #8bc34a; }
+.loan-e { background: #5ac8e0; }
+.loan-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--muted); }
+.loan-legend b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.loan-dot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; }
+.loan-details { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--hairline); }
+.loan-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.loan-act-date { display: block; font-size: 12px; color: var(--faint); font-weight: 400; }
+.loan-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 420px) { .loan-meta { grid-template-columns: minmax(0, 1fr); } .loan-next-amt { font-size: 20px; } }

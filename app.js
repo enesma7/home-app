@@ -188,6 +188,7 @@
     LIVE.battery = null; LIVE.devices = [];
     HB.bills = []; HB.loaded = false; HB.error = ""; HB.editing = ""; HB.fetchedAt = null;
     HS.list = []; HS.loaded = false; HS.error = ""; HS.open = "";
+    HL.loan = null; HL.loaded = false; HL.error = ""; HL.open = false;
     camStopAll();
     try { if (window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect(); } catch (e) {}
     closeDrawer();
@@ -643,6 +644,73 @@
     return '<section class="card hb-card subs-card mt" aria-label="Subscriptions"><div class="hb-head"><div class="hb-name"><h3>Subscriptions</h3><div class="muted small">Streaming services \u00b7 tap one for details</div></div><span class="hb-cat">' + (list.length ? list.length + " services" : "Subscriptions") + "</span></div>" + body + "</section>";
   }
 
+
+  /* ---------- Home loan (live from the private personal backend) ---------- */
+  var HL = { loan: null, loaded: false, loading: false, error: "", open: false };
+
+  async function loadLoan() {
+    if (!apiConfigured() || HL.loading) return;
+    HL.loading = true;
+    var r = await api("loan.get");
+    HL.loading = false;
+    if (r.ok && r.loan && typeof r.loan === "object") { HL.loan = r.loan; HL.loaded = true; HL.error = ""; }
+    else HL.error = r.error || "network";
+    if (currentSection() === "bills") rerenderLive();
+  }
+
+  function lm(n) { return (n === null || n === undefined || n === "" || isNaN(Number(n))) ? "\u2014" : money(Number(n)); }
+
+  function loanSection() {
+    var m = HL.loan;
+    if (!m) {
+      var msg = HL.error === "unknown_action" ? "The backend has not been updated for the home loan yet."
+        : HL.error ? apiErrorText(HL.error)
+        : (HL.loading || !HL.loaded) ? "Loading home loan\u2026" : "No home loan was returned.";
+      return '<section class="card hb-card loan-card mt" aria-label="Home Loan"><div class="hb-head"><div class="hb-name"><h3>Home Loan</h3></div></div><p class="empty">' + esc(msg) + "</p></section>";
+    }
+    var orig = Number(m.originalLoan) || 0, bal = Number(m.principalBalance) || 0;
+    var paidPct = orig > 0 ? Math.max(0, Math.min(100, (orig - bal) / orig * 100)) : 0;
+    var bd = m.breakdown || {};
+    var parts = [["Principal", Number(bd.principal) || 0, "p"], ["Interest", Number(bd.interest) || 0, "i"], ["Escrow", Number(bd.escrow) || 0, "e"]];
+    var sum = parts.reduce(function (a, x) { return a + x[1]; }, 0) || 1;
+    var url = hbSafeUrl(m.manageUrl);
+    var details = "";
+    if (HL.open) {
+      var rows = [
+        ["Interest rate", m.interestRate], ["Loan term", m.loanTerm], ["Loan type", m.loanType],
+        ["Loan start date", m.startDate], ["Original loan amount", lm(m.originalLoan)],
+        ["Original payoff date", m.originalPayoff], ["Estimated new payoff date", m.estimatedPayoff],
+        ["Extra payments & savings", lm(m.extraPaymentsSavings)], ["Estimated months reduced", m.monthsReduced],
+        ["Escrow balance", lm(m.escrowBalance)], ["AutoPay", m.autoPayLabel], ["Next AutoPay draft", m.nextDraft],
+        ["Late fee", m.lateFeeNote], ["Customer service", m.customerService]
+      ].filter(function (x) { return x[1]; });
+      var y = m.ytd || {};
+      var act = Array.isArray(m.activity) ? m.activity : [];
+      details = '<div class="loan-details"><dl class="hb-meta loan-meta">' + rows.map(function (x) { return "<div><dt>" + esc(x[0]) + "</dt><dd>" + esc(x[1]) + "</dd></div>"; }).join("") + "</dl>" +
+        '<div class="hb-breakdown"><div class="hb-bd-title">' + esc(y.year || "") + ' Year-to-Date Paid</div><ul class="hb-bd-list">' +
+        [["Principal", y.principal], ["Interest", y.interest], ["Escrow", y.escrow], ["Total", y.total]].map(function (x) { return '<li><span class="hb-bd-label">' + x[0] + '</span><span class="hb-bd-right"><span class="hb-bd-amt">' + lm(x[1]) + "</span></span></li>"; }).join("") + "</ul></div>" +
+        (act.length ? '<div class="hb-breakdown"><div class="hb-bd-title">Recent Activity</div><ul class="hb-bd-list">' + act.map(function (a) {
+          return '<li><span class="hb-bd-label">' + esc(a.label || "") + '<span class="loan-act-date">' + esc(a.date || "") + (a.detail ? " \u00b7 " + esc(a.detail) : "") + '</span></span><span class="hb-bd-right"><span class="hb-bd-amt">' + lm(a.amount) + "</span></span></li>";
+        }).join("") + "</ul></div>" : "") +
+        '<div class="loan-actions">' + (url ? '<a class="btn sm" href="' + esc(url) + '" target="_blank" rel="noopener">Manage at ' + esc(m.lender || "lender") + "</a>" : "") +
+        (m.customerService ? '<a class="btn secondary sm" href="tel:' + esc(String(m.customerService).replace(/[^0-9+]/g, "")) + '">Call ' + esc(m.customerService) + "</a>" : "") + "</div>" +
+        (m.statementDate ? '<div class="hb-synced">From ' + esc(m.product || m.lender || "") + " and the " + esc(m.statementDate) + " statement</div>" : "") +
+        "</div>";
+    }
+    return '<section class="card hb-card loan-card mt" aria-label="Home Loan">' +
+      '<button class="loan-toggle" type="button" data-loan-toggle aria-expanded="' + (HL.open ? "true" : "false") + '">' +
+      '<div class="hb-head"><div class="hb-name"><h3>Home Loan</h3><div class="muted small">' + esc(m.lender || "") + (m.product ? " \u00b7 " + esc(m.product) : "") + (m.loanLast4 ? " \u00b7 Loan \u2022\u2022" + esc(m.loanLast4) : "") + "</div></div>" +
+      '<span class="loan-head-right">' + (m.autoPay ? '<span class="badge hb-status paid">AutoPay On</span>' : "") + '<span class="sub-chev' + (HL.open ? " up" : "") + '" aria-hidden="true"></span></span></div>' +
+      '<div class="loan-balance-row"><div><div class="hb-balance">' + lm(m.principalBalance) + '</div><div class="muted small">Principal balance</div></div>' +
+      (m.payoffCountdown ? '<div class="loan-countdown"><div class="loan-cd-val">' + esc(m.payoffCountdown) + '</div><div class="muted small">Payoff countdown</div></div>' : "") + "</div>" +
+      '<div class="loan-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + paidPct.toFixed(1) + '" aria-label="Principal paid"><span style="width:' + paidPct.toFixed(1) + '%"></span></div>' +
+      '<div class="loan-progress-labels"><span>' + paidPct.toFixed(1) + '% paid</span><span>Original ' + lm(m.originalLoan) + "</span></div>" +
+      '<div class="loan-next"><div><div class="muted small">Next payment due</div><div class="loan-next-date">' + esc(m.nextPaymentDue || "Unknown") + '</div></div><div class="loan-next-amt">' + lm(m.nextPaymentAmount) + "</div></div>" +
+      '<div class="loan-split" aria-hidden="true">' + parts.map(function (x) { return '<span class="loan-seg loan-' + x[2] + '" style="width:' + (x[1] / sum * 100).toFixed(2) + '%"></span>'; }).join("") + "</div>" +
+      '<div class="loan-legend">' + parts.map(function (x) { return '<span><i class="loan-dot loan-' + x[2] + '"></i>' + x[0] + " <b>" + lm(x[1]) + "</b></span>"; }).join("") + "</div>" +
+      "</button>" + details + "</section>";
+  }
+
   VIEWS.bills = function () {
     var list = HB.bills || [];
     var verified = list.filter(function (b) { return b.balanceDue !== null && b.balanceDue !== undefined && !isNaN(Number(b.balanceDue)); });
@@ -655,7 +723,7 @@
       var msg = !apiConfigured() ? "The live backend is not deployed yet."
         : HB.error ? hbErrorText(HB.error)
         : (HB.loading || !HB.loaded) ? "Loading utility bills…" : "No utility bills were returned.";
-      return head + '<section class="card"><p class="empty">' + esc(msg) + "</p></section>";
+      return head + '<section class="card"><p class="empty">' + esc(msg) + "</p></section>" + loanSection() + subsSection();
     }
     return head +
       (HB.error ? '<div class="note">' + esc(hbErrorText(HB.error)) + " Showing the last loaded bills.</div>" : "") +
@@ -663,6 +731,7 @@
       '<div class="card stat"><div class="label">Total currently due</div><div class="value">' + money(total) + '</div><div class="desc">Across ' + verified.length + " verified bill" + (verified.length === 1 ? "" : "s") + (dueCount ? " · " + dueCount + " due" : "") + "</div></div>" +
       '<div class="card stat"><div class="label">Linked utilities</div><div class="value">' + list.length + '</div><div class="desc">' + list.map(function (b) { return esc(b.category || ""); }).join(" · ") + "</div></div></div>" +
       '<div class="grid g2 hb-grid mt">' + list.map(hbCard).join("") + "</div>" +
+      loanSection() +
       subsSection();
   };
 
@@ -802,7 +871,7 @@
     closeDrawer();
     window.scrollTo(0, 0);
     camSyncAfterRender();
-    if (id === "bills") { hbEnsure(); if (!HS.loaded && !HS.loading) loadSubs(); }
+    if (id === "bills") { hbEnsure(); if (!HS.loaded && !HS.loading) loadSubs(); if (!HL.loaded && !HL.loading) loadLoan(); }
   }
 
   /* ---------- File attachments (stored locally as data URLs) ---------- */
@@ -890,7 +959,8 @@
     if (t.id === "scrim") { closeDrawer(); return; }
     if (t.id === "signout") { signOut(); return; }
     if (t.hasAttribute("data-connect")) { startConnect(t.getAttribute("data-connect")); return; }
-    if (t.hasAttribute("data-hb-refresh")) { loadHomeBills(true); loadSubs(); return; }
+    if (t.hasAttribute("data-hb-refresh")) { loadHomeBills(true); loadSubs(); loadLoan(); return; }
+    if (t.hasAttribute("data-loan-toggle")) { HL.open = !HL.open; rerenderLive(); return; }
     if (t.hasAttribute("data-sub-toggle")) { var sid = t.getAttribute("data-sub-toggle"); HS.open = HS.open === sid ? "" : sid; rerenderLive(); return; }
     if (t.hasAttribute("data-hb-edit")) { HB.editing = t.getAttribute("data-hb-edit"); HB.editError = ""; route(); var f = $('[data-form="utility-bill"] input[name="balanceDue"]'); if (f) f.focus(); return; }
     if (t.hasAttribute("data-hb-cancel")) { HB.editing = ""; HB.editError = ""; route(); return; }
