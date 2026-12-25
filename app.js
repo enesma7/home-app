@@ -187,6 +187,7 @@
     LIVE.started = false; LIVE.statusKnown = false; LIVE.teslaConnected = false; LIVE.nestConnected = false;
     LIVE.battery = null; LIVE.devices = [];
     HB.bills = []; HB.loaded = false; HB.error = ""; HB.editing = ""; HB.fetchedAt = null;
+    HS.list = []; HS.loaded = false; HS.error = ""; HS.open = "";
     camStopAll();
     try { if (window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect(); } catch (e) {}
     closeDrawer();
@@ -584,6 +585,64 @@
     route();
   }
 
+
+  /* ---------- Subscriptions (live from the private personal backend) ---------- */
+  var HS = { list: [], loaded: false, loading: false, error: "", open: "" };
+
+  async function loadSubs() {
+    if (!apiConfigured() || HS.loading) return;
+    HS.loading = true;
+    var r = await api("subs.list");
+    HS.loading = false;
+    if (r.ok && Array.isArray(r.subscriptions)) { HS.list = r.subscriptions; HS.loaded = true; HS.error = ""; }
+    else HS.error = r.error || "network";
+    if (currentSection() === "bills") rerenderLive();
+  }
+
+  function subsMoney(n) { return "$" + Number(n).toFixed(2); }
+
+  function subRow(x) {
+    var url = hbSafeUrl(x.manageUrl);
+    var known = x.monthlyAmount !== null && x.monthlyAmount !== undefined && !isNaN(Number(x.monthlyAmount));
+    var initial = { netflix: "N", disney: "D+", youtube: "\u25B6", magictv: "M" }[x.id] || String(x.name || "?").charAt(0);
+    var open = HS.open === x.id;
+    var details = [];
+    if (x.plan) details.push(["Plan", x.plan]);
+    if (x.cycle) details.push(["Billing cycle", x.cycle]);
+    details.push(["Last charge", x.lastCharge || "Not found yet"]);
+    details.push(["Next charge", x.nextCharge || "Unknown"]);
+    if (x.cardLast4) details.push(["Card", "\u2022\u2022" + x.cardLast4]);
+    if (x.note) details.push(["Note", x.note]);
+    return '<div class="sub-item' + (open ? " open" : "") + '">' +
+      '<button class="sub-row" type="button" data-sub-toggle="' + esc(x.id) + '" aria-expanded="' + (open ? "true" : "false") + '">' +
+      '<span class="sub-ico sub-' + esc(x.id) + '" aria-hidden="true">' + initial + "</span>" +
+      '<span class="sub-main"><span class="sub-name">' + esc(x.name || "") + '</span><span class="sub-next">Next charge: ' + esc(x.nextCharge || "Unknown") + "</span></span>" +
+      '<span class="sub-amt' + (known ? "" : " unknown") + '">' + esc(known ? subsMoney(x.monthlyAmount) : (x.amountDisplay || "Not found yet")) + (known ? '<small>/mo</small>' : "") + "</span>" +
+      '<span class="sub-chev" aria-hidden="true"></span></button>' +
+      (open ? '<div class="sub-details"><dl class="hb-meta">' + details.map(function (d) { return "<div><dt>" + esc(d[0]) + "</dt><dd>" + esc(d[1]) + "</dd></div>"; }).join("") + "</dl>" +
+        (url ? '<a class="btn sm sub-manage" href="' + esc(url) + '" target="_blank" rel="noopener">Manage ' + esc(x.name || "") + "</a>" : "") + "</div>" : "") +
+      "</div>";
+  }
+
+  function subsSection() {
+    var list = HS.list || [];
+    var known = list.filter(function (x) { return x.monthlyAmount !== null && x.monthlyAmount !== undefined && !isNaN(Number(x.monthlyAmount)); });
+    var total = known.reduce(function (a, x) { return a + Number(x.monthlyAmount); }, 0);
+    var missing = list.length - known.length;
+    var body;
+    if (!list.length) {
+      var msg = HS.error === "unknown_action" ? "The backend has not been updated for subscriptions yet."
+        : HS.error ? apiErrorText(HS.error)
+        : (HS.loading || !HS.loaded) ? "Loading subscriptions\u2026" : "No subscriptions were returned.";
+      body = '<p class="empty">' + esc(msg) + "</p>";
+    } else {
+      body = '<div class="sub-list">' + list.map(subRow).join("") + "</div>" +
+        '<div class="sub-total"><span>Monthly total</span><strong>' + subsMoney(total) + "</strong></div>" +
+        (missing ? '<p class="sub-foot">' + missing + " subscription" + (missing === 1 ? "" : "s") + " with no price found yet " + (missing === 1 ? "is" : "are") + " not included in the total.</p>" : "");
+    }
+    return '<section class="card hb-card subs-card mt" aria-label="Subscriptions"><div class="hb-head"><div class="hb-name"><h3>Subscriptions</h3><div class="muted small">Streaming services \u00b7 tap one for details</div></div><span class="hb-cat">' + (list.length ? list.length + " services" : "Subscriptions") + "</span></div>" + body + "</section>";
+  }
+
   VIEWS.bills = function () {
     var list = HB.bills || [];
     var verified = list.filter(function (b) { return b.balanceDue !== null && b.balanceDue !== undefined && !isNaN(Number(b.balanceDue)); });
@@ -603,7 +662,8 @@
       '<div class="grid g2 hb-summary">' +
       '<div class="card stat"><div class="label">Total currently due</div><div class="value">' + money(total) + '</div><div class="desc">Across ' + verified.length + " verified bill" + (verified.length === 1 ? "" : "s") + (dueCount ? " · " + dueCount + " due" : "") + "</div></div>" +
       '<div class="card stat"><div class="label">Linked utilities</div><div class="value">' + list.length + '</div><div class="desc">' + list.map(function (b) { return esc(b.category || ""); }).join(" · ") + "</div></div></div>" +
-      '<div class="grid g2 hb-grid mt">' + list.map(hbCard).join("") + "</div>";
+      '<div class="grid g2 hb-grid mt">' + list.map(hbCard).join("") + "</div>" +
+      subsSection();
   };
 
   var EXP_CATS = ["Repairs", "Improvements", "Appliances", "Furniture", "Cleaning", "Landscaping", "Household", "Other"];
@@ -742,7 +802,7 @@
     closeDrawer();
     window.scrollTo(0, 0);
     camSyncAfterRender();
-    if (id === "bills") hbEnsure();
+    if (id === "bills") { hbEnsure(); if (!HS.loaded && !HS.loading) loadSubs(); }
   }
 
   /* ---------- File attachments (stored locally as data URLs) ---------- */
@@ -830,7 +890,8 @@
     if (t.id === "scrim") { closeDrawer(); return; }
     if (t.id === "signout") { signOut(); return; }
     if (t.hasAttribute("data-connect")) { startConnect(t.getAttribute("data-connect")); return; }
-    if (t.hasAttribute("data-hb-refresh")) { loadHomeBills(true); return; }
+    if (t.hasAttribute("data-hb-refresh")) { loadHomeBills(true); loadSubs(); return; }
+    if (t.hasAttribute("data-sub-toggle")) { var sid = t.getAttribute("data-sub-toggle"); HS.open = HS.open === sid ? "" : sid; rerenderLive(); return; }
     if (t.hasAttribute("data-hb-edit")) { HB.editing = t.getAttribute("data-hb-edit"); HB.editError = ""; route(); var f = $('[data-form="utility-bill"] input[name="balanceDue"]'); if (f) f.focus(); return; }
     if (t.hasAttribute("data-hb-cancel")) { HB.editing = ""; HB.editError = ""; route(); return; }
     if (t.hasAttribute("data-disconnect")) { disconnect(t.getAttribute("data-disconnect")); return; }
