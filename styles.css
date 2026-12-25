@@ -692,3 +692,12 @@ html[data-theme="dark"] .sub-list { box-shadow: inset 0 0 0 1px rgba(255,255,255
 .loan-act-date { display: block; font-size: 12px; color: var(--faint); font-weight: 400; }
 .loan-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 420px) { .loan-meta { grid-template-columns: minmax(0, 1fr); } .loan-next-amt { font-size: 20px; } }
+
+/* ---------- Billing: cancelled subscriptions ---------- */
+.sub-item.cancelled .sub-row { opacity: 0.62; }
+.sub-item.cancelled .sub-ico { filter: grayscale(0.85); }
+.sub-item.cancelled .sub-amt { text-decoration: line-through; text-decoration-thickness: 1.5px; color: var(--muted); }
+.sub-item.cancelled .sub-details { opacity: 0.75; }
+.sub-badge-cancelled { display: inline-block; vertical-align: middle; margin-left: 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.02em; padding: 2px 8px; border-radius: 999px; background: rgba(255, 69, 58, 0.14); color: #d70015; text-decoration: none; }
+html[data-theme="dark"] .sub-badge-cancelled { background: rgba(255, 69, 58, 0.22); color: #ff6961; }
+.sub-total-note { font-size: 12px; font-weight: 500; color: var(--faint); }

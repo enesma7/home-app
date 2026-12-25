@@ -607,17 +607,19 @@
     var known = x.monthlyAmount !== null && x.monthlyAmount !== undefined && !isNaN(Number(x.monthlyAmount));
     var initial = { netflix: "N", disney: "D+", youtube: "\u25B6", magictv: "M" }[x.id] || String(x.name || "?").charAt(0);
     var open = HS.open === x.id;
+    var cancelled = x.status === "cancelled";
     var details = [];
     if (x.plan) details.push(["Plan", x.plan]);
     if (x.cycle) details.push(["Billing cycle", x.cycle]);
     details.push(["Last charge", x.lastCharge || "Not found yet"]);
-    details.push(["Next charge", x.nextCharge || "Unknown"]);
+    details.push(["Next charge", cancelled ? "None \u00b7 cancelled" : (x.nextCharge || "Unknown")]);
+    if (cancelled) details.push(["Status", "Cancelled"]);
     if (x.cardLast4) details.push(["Card", "\u2022\u2022" + x.cardLast4]);
     if (x.note) details.push(["Note", x.note]);
-    return '<div class="sub-item' + (open ? " open" : "") + '">' +
+    return '<div class="sub-item' + (open ? " open" : "") + (cancelled ? " cancelled" : "") + '">' +
       '<button class="sub-row" type="button" data-sub-toggle="' + esc(x.id) + '" aria-expanded="' + (open ? "true" : "false") + '">' +
       '<span class="sub-ico sub-' + esc(x.id) + '" aria-hidden="true">' + initial + "</span>" +
-      '<span class="sub-main"><span class="sub-name">' + esc(x.name || "") + '</span><span class="sub-next">Next charge: ' + esc(x.nextCharge || "Unknown") + "</span></span>" +
+      '<span class="sub-main"><span class="sub-name">' + esc(x.name || "") + (cancelled ? ' <span class="sub-badge-cancelled">Cancelled</span>' : "") + '</span><span class="sub-next">' + (cancelled ? esc(x.note || "Cancelled") : "Next charge: " + esc(x.nextCharge || "Unknown")) + "</span></span>" +
       '<span class="sub-amt' + (known ? "" : " unknown") + '">' + esc(known ? subsMoney(x.monthlyAmount) : (x.amountDisplay || "Not found yet")) + (known ? '<small>/mo</small>' : "") + "</span>" +
       '<span class="sub-chev" aria-hidden="true"></span></button>' +
       (open ? '<div class="sub-details"><dl class="hb-meta">' + details.map(function (d) { return "<div><dt>" + esc(d[0]) + "</dt><dd>" + esc(d[1]) + "</dd></div>"; }).join("") + "</dl>" +
@@ -627,9 +629,12 @@
 
   function subsSection() {
     var list = HS.list || [];
-    var known = list.filter(function (x) { return x.monthlyAmount !== null && x.monthlyAmount !== undefined && !isNaN(Number(x.monthlyAmount)); });
+    list = list.slice().sort(function (a, b) { return (a.status === "cancelled" ? 1 : 0) - (b.status === "cancelled" ? 1 : 0); });
+    var activeList = list.filter(function (x) { return x.status !== "cancelled"; });
+    var cancelledCount = list.length - activeList.length;
+    var known = activeList.filter(function (x) { return x.monthlyAmount !== null && x.monthlyAmount !== undefined && !isNaN(Number(x.monthlyAmount)); });
     var total = known.reduce(function (a, x) { return a + Number(x.monthlyAmount); }, 0);
-    var missing = list.length - known.length;
+    var missing = activeList.length - known.length;
     var body;
     if (!list.length) {
       var msg = HS.error === "unknown_action" ? "The backend has not been updated for subscriptions yet."
@@ -638,8 +643,9 @@
       body = '<p class="empty">' + esc(msg) + "</p>";
     } else {
       body = '<div class="sub-list">' + list.map(subRow).join("") + "</div>" +
-        '<div class="sub-total"><span>Monthly total</span><strong>' + subsMoney(total) + "</strong></div>" +
-        (missing ? '<p class="sub-foot">' + missing + " subscription" + (missing === 1 ? "" : "s") + " with no price found yet " + (missing === 1 ? "is" : "are") + " not included in the total.</p>" : "");
+        '<div class="sub-total"><span>Monthly total' + (cancelledCount ? ' <small class="sub-total-note">active only</small>' : "") + '</span><strong>' + subsMoney(total) + "</strong></div>" +
+        (missing ? '<p class="sub-foot">' + missing + " subscription" + (missing === 1 ? "" : "s") + " with no price found yet " + (missing === 1 ? "is" : "are") + " not included in the total.</p>" : "") +
+        (cancelledCount ? '<p class="sub-foot">' + cancelledCount + " cancelled subscription" + (cancelledCount === 1 ? "" : "s") + " not included in the total.</p>" : "");
     }
     return '<section class="card hb-card subs-card mt" aria-label="Subscriptions"><div class="hb-head"><div class="hb-name"><h3>Subscriptions</h3><div class="muted small">Streaming services \u00b7 tap one for details</div></div><span class="hb-cat">' + (list.length ? list.length + " services" : "Subscriptions") + "</span></div>" + body + "</section>";
   }
