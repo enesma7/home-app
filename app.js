@@ -442,7 +442,11 @@
   function hbSafeUrl(u) { u = String(u || ""); return /^https:\/\/[a-z0-9.-]+(\/|$)/i.test(u) ? u : ""; }
   function hbStatusClass(st) { return st === "paid" ? " paid" : (st === "due" ? " due" : (st === "past_due" ? " overdue" : "")); }
   function isHoaBill(b) { return /hoa/i.test(String(b.category || "")) || /hoa/i.test(String(b.name || "")); }
+  function isMetroBill(b) {
+    return String(b.id || "").toLowerCase() === "metro" || String(b.category || "") === "Mobile" || /metro/i.test(String(b.name || ""));
+  }
   function billGroup(b) {
+    if (isMetroBill(b)) return "subscriptions";
     var g = String(b.group || "").toLowerCase();
     if (g === "home" || g === "car" || g === "other") return g;
     var text = (String(b.category || "") + " " + String(b.name || "")).toLowerCase();
@@ -584,9 +588,13 @@
 
   function subsMoney(n) { return money(n); }
   function activeSubs() { return (HS.list || []).filter(function (x) { return x.status !== "cancelled"; }); }
-  function subsTotal() {
+  function subscriptionBills() { return (HB.bills || []).filter(function (b) { return billGroup(b) === "subscriptions"; }); }
+  function streamingSubsTotal() {
     return activeSubs().filter(function (x) { return x.monthlyAmount !== null && x.monthlyAmount !== undefined && !isNaN(Number(x.monthlyAmount)); })
       .reduce(function (a, x) { return a + Number(x.monthlyAmount); }, 0);
+  }
+  function subsTotal() {
+    return streamingSubsTotal() + subscriptionBills().reduce(function (a, b) { return a + billMonthlyAmount(b); }, 0);
   }
 
   function subRow(x) {
@@ -616,10 +624,11 @@
 
   function subsSection() {
     var list = HS.list || [];
+    var metro = subscriptionBills();
     var active = list.filter(function (x) { return x.status !== "cancelled"; });
     var cancelled = list.filter(function (x) { return x.status === "cancelled"; });
     var body;
-    if (!list.length) {
+    if (!list.length && !metro.length) {
       var msg = HS.error === "unknown_action" ? "The backend has not been updated for subscriptions yet."
         : HS.error ? apiErrorText(HS.error)
         : (HS.loading || !HS.loaded) ? "Loading Subscriptions\u2026" : "No Subscriptions Returned.";
@@ -627,6 +636,7 @@
     } else {
       body = '<div class="sub-total-line"><span>Active Monthly Total</span><strong>' + subsMoney(subsTotal()) + "</strong></div>" +
         (active.length ? '<div class="sub-list">' + active.map(subRow).join("") + "</div>" : "") +
+        (metro.length ? '<div class="bill-stack mt">' + metro.map(hbRow).join("") + "</div>" : "") +
         (cancelled.length ? '<div class="sub-list cancelled-list">' + cancelled.map(subRow).join("") + "</div>" : "");
     }
     return '<div class="section-label">Subscriptions</div>' + body;
@@ -729,15 +739,16 @@
     var home = billsInGroup("home");
     var car = billsInGroup("car");
     var other = billsInGroup("other");
-    var scoped = filter === "home" ? home : filter === "car" ? car : filter === "other" ? other : (HB.bills || []);
+    var metro = subscriptionBills();
+    var scoped = filter === "home" ? home : filter === "car" ? car : filter === "other" ? other : filter === "subscriptions" ? metro : (HB.bills || []);
     var loanMonthly = Number(HL.loan && HL.loan.nextPaymentAmount) || 0;
-    var dueNow = filter === "subscriptions" ? 0 : groupDue(scoped);
+    var dueNow = groupDue(scoped);
     var monthly = 0;
     if (filter === "subscriptions") monthly = subsTotal();
     else if (filter === "home") monthly = groupMonthly(home) + loanMonthly;
     else if (filter === "car") monthly = groupMonthly(car);
     else if (filter === "other") monthly = groupMonthly(other);
-    else monthly = groupMonthly(HB.bills || []) + loanMonthly + subsTotal();
+    else monthly = groupMonthly((HB.bills || []).filter(function (b) { return billGroup(b) !== "subscriptions"; })) + loanMonthly + subsTotal();
     var filters = [["all", "All"], ["home", "Home Expenses"], ["car", "Car Expenses"], ["subscriptions", "Subscriptions"], ["other", "Other Expenses"]];
     var bar = '<div class="bill-filters" role="tablist" aria-label="Billing Categories">' + filters.map(function (f) {
       return '<button class="bill-filter' + (filter === f[0] ? " active" : "") + '" type="button" role="tab" aria-selected="' + (filter === f[0] ? "true" : "false") + '" data-bill-filter="' + f[0] + '">' + f[1] + "</button>";
@@ -759,7 +770,7 @@
     }
     if (filter === "all" || filter === "car") body += billSection("Car Expenses", car);
     if (filter === "all" || filter === "subscriptions") body += subsSection();
-    if (filter === "all" || filter === "other") body += billSection("Other Expenses", other);
+    if (filter === "other" || (filter === "all" && other.length)) body += billSection("Other Expenses", other);
     return '<h1 class="page-title">Billing</h1>' + bar + summary + body;
   };
 
