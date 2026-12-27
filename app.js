@@ -1183,7 +1183,7 @@
     return '<svg class="dial-svg state-' + st + '" viewBox="0 0 300 300" role="img" aria-label="' +
       esc(room + ": " + status + ", currently " + dialDeg(cur) + (target ? ", " + target : "")) + '">' +
       "<defs>" +
-        '<linearGradient id="' + uid + 'b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f7f7f8"/><stop offset="0.18" stop-color="#b8b8be"/><stop offset="0.36" stop-color="#ececf0"/><stop offset="0.52" stop-color="#8e8e94"/><stop offset="0.7" stop-color="#d8d8de"/><stop offset="0.86" stop-color="#9a9aa0"/><stop offset="1" stop-color="#efeff2"/></linearGradient>' +
+        '<linearGradient id="' + uid + 'b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F3DFAC"/><stop offset="0.18" stop-color="#C69B46"/><stop offset="0.36" stop-color="#E5C57B"/><stop offset="0.52" stop-color="#9E7428"/><stop offset="0.7" stop-color="#E5C57B"/><stop offset="0.86" stop-color="#C69B46"/><stop offset="1" stop-color="#F3DFAC"/></linearGradient>' +
         '<linearGradient id="' + uid + 'g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgba(255,255,255,0.72)"/><stop offset="0.45" stop-color="rgba(255,255,255,0.08)"/><stop offset="1" stop-color="rgba(255,255,255,0.28)"/></linearGradient>' +
         '<radialGradient id="' + uid + 'f" cx="0.5" cy="0.38" r="0.72"><stop offset="0" stop-color="#2c2c31"/><stop offset="1" stop-color="#09090b"/></radialGradient>' +
         '<linearGradient id="' + uid + 'h" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffb340"/><stop offset="1" stop-color="#ff6a00"/></linearGradient>' +
