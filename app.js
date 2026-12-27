@@ -17,7 +17,9 @@
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   }
-  function money(n) { return "$" + (Number(n) || 0).toFixed(2); }
+  var MONEY = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+  function money(n) { return MONEY.format(Number(n) || 0); }
+  function moneyOrDash(n) { return (n === null || n === undefined || n === "" || isNaN(Number(n))) ? "\u2014" : money(n); }
 
   function load(key, fallback) {
     try { var raw = localStorage.getItem(PREFIX + key); return raw == null ? fallback : JSON.parse(raw); }
@@ -401,7 +403,7 @@
   };
 
   /* ---------- Home utility bills (live from the private personal backend) ---------- */
-  var HB = { openHistory: {}, bills: [], loaded: false, loading: false, error: "", fetchedAt: null, property: "", editing: "", saving: false, editError: "", open: "" };
+  var HB = { openHistory: {}, bills: [], loaded: false, loading: false, error: "", fetchedAt: null, property: "", editing: "", saving: false, editError: "", open: "", filter: "all" };
 
   function hbEnsure() { if (!HB.loaded && !HB.loading && apiConfigured()) loadHomeBills(false); }
 
@@ -440,6 +442,45 @@
   function hbSafeUrl(u) { u = String(u || ""); return /^https:\/\/[a-z0-9.-]+(\/|$)/i.test(u) ? u : ""; }
   function hbStatusClass(st) { return st === "paid" ? " paid" : (st === "due" ? " due" : (st === "past_due" ? " overdue" : "")); }
   function isHoaBill(b) { return /hoa/i.test(String(b.category || "")) || /hoa/i.test(String(b.name || "")); }
+  function billGroup(b) {
+    var g = String(b.group || "").toLowerCase();
+    if (g === "home" || g === "car" || g === "other") return g;
+    var text = (String(b.category || "") + " " + String(b.name || "")).toLowerCase();
+    if (/\b(auto|car|vehicle|ev)\b/.test(text) || /insurance/.test(text) && /\b(auto|car|vehicle)\b/.test(text)) return "car";
+    if (isHoaBill(b) || /electric|water|gas|internet|utility|spectrum|sce|socal/.test(text)) return "home";
+    return "other";
+  }
+  function billDueAmount(b) {
+    var n = Number(b.balanceDue);
+    if (!isFinite(n) || n <= 0) return 0;
+    if (b.status === "paid") return 0;
+    return n;
+  }
+  function parseMoneyish(v) {
+    if (typeof v === "number" && isFinite(v)) return v;
+    var m = String(v || "").replace(/,/g, "").match(/-?\d+(?:\.\d+)?/);
+    return m ? Number(m[0]) : null;
+  }
+  function billMonthlyAmount(b) {
+    var monthly = parseMoneyish(b.monthlyAmount);
+    if (monthly !== null) return monthly;
+    var due = Number(b.balanceDue);
+    if (isFinite(due) && due > 0) return due;
+    var hist = Array.isArray(b.history) ? b.history : [];
+    for (var i = hist.length - 1; i >= 0; i--) {
+      var amt = hist[i] && parseMoneyish(hist[i].amount);
+      if (amt !== null) return Math.abs(amt);
+    }
+    var last = parseMoneyish(b.lastPayment);
+    if (last !== null) return Math.abs(last);
+    var display = parseMoneyish(b.balanceDisplay);
+    return display !== null ? Math.abs(display) : 0;
+  }
+  function billAmountLabel(b) {
+    if (b.balanceDue !== null && b.balanceDue !== undefined && !isNaN(Number(b.balanceDue))) return money(b.balanceDue);
+    var parsed = parseMoneyish(b.balanceDisplay);
+    return parsed !== null ? money(parsed) : (b.balanceDisplay || "\u2014");
+  }
 
   function hbEditForm(b) {
     var st = String(b.status || "");
@@ -493,7 +534,7 @@
     return '<article class="bill-row' + (open ? " open" : "") + '">' +
       '<button class="bill-toggle" type="button" data-hb-toggle="' + esc(b.id) + '" aria-expanded="' + (open ? "true" : "false") + '">' +
       '<span><div class="bill-name">' + esc(b.name || "Utility") + '</div><div class="bill-updated">' + (synced ? "Updated " + esc(synced) : esc(b.category || "")) + "</div></span>" +
-      '<span class="bill-amt">' + esc(b.balanceDisplay || "\u2014") + "</span>" +
+      '<span class="bill-amt">' + esc(billAmountLabel(b)) + "</span>" +
       '<span class="badge' + hbStatusClass(b.status) + '">' + esc(b.statusLabel || "") + "</span></button>" +
       (open ? '<div class="bill-body">' +
         (meta.length ? '<dl class="hb-meta">' + meta.map(function (m) { return "<div><dt>" + esc(m[0]) + "</dt><dd>" + esc(m[1]) + "</dd></div>"; }).join("") + "</dl>" : "") +
@@ -541,7 +582,7 @@
     if (currentSection() === "billing") rerenderLive();
   }
 
-  function subsMoney(n) { return "$" + Number(n).toFixed(2); }
+  function subsMoney(n) { return money(n); }
   function activeSubs() { return (HS.list || []).filter(function (x) { return x.status !== "cancelled"; }); }
   function subsTotal() {
     return activeSubs().filter(function (x) { return x.monthlyAmount !== null && x.monthlyAmount !== undefined && !isNaN(Number(x.monthlyAmount)); })
@@ -551,7 +592,7 @@
   function subRow(x) {
     var url = hbSafeUrl(x.manageUrl);
     var known = x.monthlyAmount !== null && x.monthlyAmount !== undefined && !isNaN(Number(x.monthlyAmount));
-    var initial = { netflix: "N", disney: "D+", youtube: "\u25B6", magictv: "M" }[x.id] || String(x.name || "?").charAt(0);
+    var initial = { netflix: "N", disney: "D+", youtube: "\u25B6", magictv: "M", amazon: "A", prime: "A" }[x.id] || String(x.name || "?").charAt(0);
     var open = HS.open === x.id;
     var cancelled = x.status === "cancelled";
     var details = [];
@@ -574,7 +615,9 @@
   }
 
   function subsSection() {
-    var list = (HS.list || []).slice().sort(function (a, b) { return (a.status === "cancelled" ? 1 : 0) - (b.status === "cancelled" ? 1 : 0); });
+    var list = HS.list || [];
+    var active = list.filter(function (x) { return x.status !== "cancelled"; });
+    var cancelled = list.filter(function (x) { return x.status === "cancelled"; });
     var body;
     if (!list.length) {
       var msg = HS.error === "unknown_action" ? "The backend has not been updated for subscriptions yet."
@@ -582,7 +625,9 @@
         : (HS.loading || !HS.loaded) ? "Loading Subscriptions\u2026" : "No Subscriptions Returned.";
       body = '<p class="empty">' + esc(msg) + "</p>";
     } else {
-      body = '<div class="sub-list">' + list.map(subRow).join("") + "</div>";
+      body = '<div class="sub-total-line"><span>Active Monthly Total</span><strong>' + subsMoney(subsTotal()) + "</strong></div>" +
+        (active.length ? '<div class="sub-list">' + active.map(subRow).join("") + "</div>" : "") +
+        (cancelled.length ? '<div class="sub-list cancelled-list">' + cancelled.map(subRow).join("") + "</div>" : "");
     }
     return '<div class="section-label">Subscriptions</div>' + body;
   }
@@ -600,7 +645,7 @@
     if (currentSection() === "billing") rerenderLive();
   }
 
-  function lm(n) { return (n === null || n === undefined || n === "" || isNaN(Number(n))) ? "\u2014" : money(Number(n)); }
+  function lm(n) { return moneyOrDash(n); }
 
   function loanBar(pct) {
     var w = Math.max(0, Math.min(100, Number(pct) || 0));
@@ -652,51 +697,70 @@
         '<div class="loan-actions">' + (url ? '<a class="btn sm" href="' + esc(url) + '" target="_blank" rel="noopener">Manage At ' + esc(m.lender || "Lender") + "</a>" : "") +
         (m.customerService ? '<a class="btn secondary sm" href="tel:' + esc(String(m.customerService).replace(/[^0-9+]/g, "")) + '">Call Lender</a>' : "") + "</div></div>";
     }
-    return '<section class="card wallet-card loan-card" aria-label="Home Loan">' +
-      '<button class="loan-toggle" type="button" data-loan-toggle aria-expanded="' + (HL.open ? "true" : "false") + '">' +
-      '<div class="loan-head"><div><div class="wallet-kicker">Home Loan</div><div class="muted small">' + esc(m.lender || "") + (m.product ? " \u00b7 " + esc(m.product) : "") + (m.loanLast4 ? " \u00b7 \u2022\u2022" + esc(m.loanLast4) : "") + "</div></div>" +
-      '<span class="loan-head-right">' + (m.autoPay ? '<span class="badge paid">AutoPay On</span>' : "") + '<span class="sub-chev' + (HL.open ? " up" : "") + '" aria-hidden="true"></span></span></div>' +
-      '<div class="loan-balance-row"><div><div class="wallet-value">' + lm(m.principalBalance) + '</div><div class="wallet-sub">Principal Balance</div></div>' +
-      (m.payoffCountdown ? '<div class="loan-countdown"><div class="loan-cd-val">' + esc(m.payoffCountdown) + '</div><div class="muted small">Payoff Countdown</div></div>' : "") + "</div>" +
+    var expanded = HL.open ? (
       loanBar(paidPct) +
       '<div class="loan-progress-labels"><span>' + paidPct.toFixed(1) + '% Paid</span><span>Original ' + lm(m.originalLoan) + "</span></div>" +
-      '<div class="loan-next"><div><div class="muted small">Next Payment</div><div class="loan-next-date">' + esc(m.nextPaymentDue || "\u2014") + '</div></div><div class="loan-next-amt">' + lm(m.nextPaymentAmount) + "</div></div>" +
       loanSplit(parts, sum) +
-      '<div class="loan-legend">' + parts.map(function (x) { return '<span><i class="loan-dot loan-' + x[2] + '"></i>' + x[0] + " <b>" + lm(x[1]) + "</b></span>"; }).join("") + "</div>" +
+      '<div class="loan-legend">' + parts.map(function (x) { return '<span><i class="loan-dot loan-' + x[2] + '"></i>' + x[0] + " <b>" + lm(x[1]) + "</b></span>"; }).join("") + "</div>"
+    ) : "";
+    return '<section class="card wallet-card loan-card" aria-label="Home Loan">' +
+      '<button class="loan-toggle" type="button" data-loan-toggle aria-expanded="' + (HL.open ? "true" : "false") + '">' +
+      '<div class="loan-head"><div><div class="wallet-kicker">Home Loan</div><div class="muted small">' + esc(m.lender || "") + (m.product ? " \u00b7 " + esc(m.product) : "") + "</div></div>" +
+      '<span class="loan-head-right">' + (m.autoPay ? '<span class="badge paid">AutoPay On</span>' : "") + '<span class="sub-chev' + (HL.open ? " up" : "") + '" aria-hidden="true"></span></span></div>' +
+      '<div class="loan-balance-row"><div><div class="wallet-value">' + lm(m.principalBalance) + '</div><div class="wallet-sub">Principal Balance</div></div>' +
+      '<div class="loan-countdown"><div class="loan-cd-val">' + lm(m.nextPaymentAmount) + '</div><div class="muted small">Next Payment \u00b7 ' + esc(m.nextPaymentDue || "\u2014") + "</div></div></div>" +
+      expanded +
       "</button>" + details + "</section>";
   }
 
-  function hoaCard(b) {
-    if (!b) return "";
-    var synced = hbSynced(b.syncedAt);
-    return '<section class="card wallet-card" aria-label="HOA"><div class="wallet-kicker">HOA</div><div class="wallet-value">' + esc(b.balanceDisplay || "\u2014") + '</div><div class="wallet-sub">' + esc(b.name || "HOA") + (synced ? " \u00b7 Updated " + esc(synced) : "") + "</div>" +
-      (b.statusLabel ? '<span class="badge' + hbStatusClass(b.status) + '">' + esc(b.statusLabel) + "</span>" : "") + "</section>";
+  function billsInGroup(group) {
+    return (HB.bills || []).filter(function (b) { return billGroup(b) === group; });
+  }
+  function groupDue(list) { return list.reduce(function (a, b) { return a + billDueAmount(b); }, 0); }
+  function groupMonthly(list) { return list.reduce(function (a, b) { return a + billMonthlyAmount(b); }, 0); }
+
+  function billSection(title, list) {
+    if (!list.length) return '<div class="section-label">' + esc(title) + '</div><p class="empty">No Bills In This Category.</p>';
+    return '<div class="section-label">' + esc(title) + '</div><div class="bill-stack">' + list.map(hbRow).join("") + "</div>";
   }
 
   VIEWS.billing = function () {
-    var list = HB.bills || [];
-    var hoa = list.filter(isHoaBill)[0] || null;
-    var utilities = list.filter(function (b) { return !isHoaBill(b); });
-    var verified = utilities.filter(function (b) { return b.balanceDue !== null && b.balanceDue !== undefined && !isNaN(Number(b.balanceDue)); });
-    var utilTotal = verified.reduce(function (a, b) { return a + Number(b.balanceDue); }, 0);
+    var filter = HB.filter || "all";
+    var home = billsInGroup("home");
+    var car = billsInGroup("car");
+    var other = billsInGroup("other");
+    var scoped = filter === "home" ? home : filter === "car" ? car : filter === "other" ? other : (HB.bills || []);
+    var loanMonthly = Number(HL.loan && HL.loan.nextPaymentAmount) || 0;
+    var dueNow = filter === "subscriptions" ? 0 : groupDue(scoped);
+    var monthly = 0;
+    if (filter === "subscriptions") monthly = subsTotal();
+    else if (filter === "home") monthly = groupMonthly(home) + loanMonthly;
+    else if (filter === "car") monthly = groupMonthly(car);
+    else if (filter === "other") monthly = groupMonthly(other);
+    else monthly = groupMonthly(HB.bills || []) + loanMonthly + subsTotal();
+    var filters = [["all", "All"], ["home", "Home Expenses"], ["car", "Car Expenses"], ["subscriptions", "Subscriptions"], ["other", "Other Expenses"]];
+    var bar = '<div class="bill-filters" role="tablist" aria-label="Billing Categories">' + filters.map(function (f) {
+      return '<button class="bill-filter' + (filter === f[0] ? " active" : "") + '" type="button" role="tab" aria-selected="' + (filter === f[0] ? "true" : "false") + '" data-bill-filter="' + f[0] + '">' + f[1] + "</button>";
+    }).join("") + "</div>";
     var summary = '<div class="bill-summary">' +
-      '<section class="card wallet-card"><div class="wallet-kicker">Monthly Utilities</div><div class="wallet-value">' + money(utilTotal) + '</div><div class="wallet-sub">' + verified.length + " Bill" + (verified.length === 1 ? "" : "s") + "</div></section>" +
-      '<section class="card wallet-card"><div class="wallet-kicker">Active Subscriptions</div><div class="wallet-value">' + subsMoney(subsTotal()) + '</div><div class="wallet-sub">' + activeSubs().length + " Active</div></section>" +
-      loanSection() +
-      (hoa ? hoaCard(hoa) : '<section class="card wallet-card"><div class="wallet-kicker">HOA</div><div class="wallet-value">\u2014</div></section>') +
+      '<section class="card wallet-card"><div class="wallet-kicker">Due Now</div><div class="wallet-value">' + money(dueNow) + "</div></section>" +
+      '<section class="card wallet-card"><div class="wallet-kicker">Monthly Total</div><div class="wallet-value">' + money(monthly) + "</div></section>" +
       "</div>";
-    var billsBody;
-    if (!list.length) {
+    var body = "";
+    if (!HB.bills.length && filter !== "subscriptions") {
       var msg = !apiConfigured() ? "The live backend is not deployed yet."
         : HB.error ? hbErrorText(HB.error)
-        : (HB.loading || !HB.loaded) ? "Loading Bills\u2026" : "No Bills Returned.";
-      billsBody = '<p class="empty">' + esc(msg) + "</p>";
-    } else {
-      billsBody = '<div class="bill-stack">' + list.map(hbRow).join("") + "</div>";
+        : (HB.loading || !HB.loaded) ? "Loading Bills\u2026" : "";
+      if (msg && filter === "all") body += '<p class="empty">' + esc(msg) + "</p>";
     }
-    return '<h1 class="page-title">Billing</h1>' + summary +
-      '<div class="section-label">Utilities</div>' + billsBody +
-      subsSection();
+    if (filter === "all" || filter === "home") {
+      body += '<div class="section-label">Home Expenses</div>' + loanSection() +
+        (home.length ? '<div class="bill-stack mt">' + home.map(hbRow).join("") + "</div>" : "");
+    }
+    if (filter === "all" || filter === "car") body += billSection("Car Expenses", car);
+    if (filter === "all" || filter === "subscriptions") body += subsSection();
+    if (filter === "all" || filter === "other") body += billSection("Other Expenses", other);
+    return '<h1 class="page-title">Billing</h1>' + bar + summary + body;
   };
 
   function deviceKindLabel(d) {
@@ -783,6 +847,7 @@
     if (t.hasAttribute("data-theme-set")) { save("theme", t.getAttribute("data-theme-set")); applyTheme(); return; }
     if (t.id === "signout") { signOut(); return; }
     if (t.hasAttribute("data-connect")) { startConnect(t.getAttribute("data-connect")); return; }
+    if (t.hasAttribute("data-bill-filter")) { HB.filter = t.getAttribute("data-bill-filter") || "all"; rerenderLive(); return; }
     if (t.hasAttribute("data-loan-toggle")) { HL.open = !HL.open; rerenderLive(); return; }
     if (t.hasAttribute("data-sub-toggle")) { var sid = t.getAttribute("data-sub-toggle"); HS.open = HS.open === sid ? "" : sid; rerenderLive(); return; }
     if (t.hasAttribute("data-hb-toggle")) { var bid = t.getAttribute("data-hb-toggle"); HB.open = HB.open === bid ? "" : bid; if (HB.editing && HB.editing !== HB.open) HB.editing = ""; rerenderLive(); return; }
@@ -1085,13 +1150,17 @@
     }
 
     var active = "";
-    if (st !== "off" && cur !== null) {
-      var ca = dialAngle(cur);
-      var target = st === "cooling" || (mode === "COOL") ? cool : heat;
-      var ta = target !== null && mode !== "HEATCOOL" ? dialAngle(target) : null;
-      var from = DIAL_START, to = ca;
-      if (ta !== null) { from = Math.min(ca, ta); to = Math.max(ca, ta); }
-      if (to - from > 0.5) active = '<path class="dial-active" d="' + dialArc(cx, cy, 128, from, to) + '"/>';
+    var ha = heat !== null ? dialAngle(heat) : null;
+    var caSet = cool !== null ? dialAngle(cool) : null;
+    var arcStroke = st === "cooling" || mode === "COOL" ? "c" : (mode === "HEAT" || mode === "HEATCOOL" || st === "heating" ? "h" : "n");
+    if (mode === "HEATCOOL" && ha !== null && caSet !== null) {
+      active = '<path class="dial-active" stroke="url(#' + uid + arcStroke + ')" d="' + dialArc(cx, cy, 128, Math.min(ha, caSet), Math.max(ha, caSet)) + '"/>';
+    } else if (mode === "HEAT" && ha !== null) {
+      active = '<path class="dial-active" stroke="url(#' + uid + arcStroke + ')" d="' + dialArc(cx, cy, 128, DIAL_START, ha) + '"/>';
+    } else if (mode === "COOL" && caSet !== null) {
+      active = '<path class="dial-active" stroke="url(#' + uid + arcStroke + ')" d="' + dialArc(cx, cy, 128, caSet, DIAL_START + DIAL_SWEEP) + '"/>';
+    } else if (ha !== null && caSet !== null) {
+      active = '<path class="dial-active saved" stroke="url(#' + uid + 'n)" d="' + dialArc(cx, cy, 128, Math.min(ha, caSet), Math.max(ha, caSet)) + '"/>';
     }
 
     function marker(v, cls, r) {
@@ -1101,35 +1170,37 @@
       return '<circle class="' + cls + '" cx="' + p[0] + '" cy="' + p[1] + '" r="' + r + '"/>';
     }
     var marks = "";
-    if (showHeat) marks += marker(heat, "dial-set dial-set-heat", 7);
-    if (showCool) marks += marker(cool, "dial-set dial-set-cool", 7);
-    if (cur !== null) marks += marker(cur, "dial-cur", 5);
+    if (showHeat) marks += marker(heat, "dial-set dial-set-heat", 10);
+    if (showCool) marks += marker(cool, "dial-set dial-set-cool", 10);
+    if (cur !== null) marks += marker(cur, "dial-cur", 4.5);
 
     var room = deviceTitle(d);
     var status = dialStatusText(d) + (d.online === false ? " \u00b7 Offline" : "");
     var target = dialTargetText(d);
     var hum = d.humidity == null ? "" : "Humidity " + d.humidity + "%";
+    var glowStroke = st === "cooling" ? "c" : (st === "heating" ? "h" : "n");
 
     return '<svg class="dial-svg state-' + st + '" viewBox="0 0 300 300" role="img" aria-label="' +
       esc(room + ": " + status + ", currently " + dialDeg(cur) + (target ? ", " + target : "")) + '">' +
       "<defs>" +
-        '<linearGradient id="' + uid + 'b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f4f6"/><stop offset="0.25" stop-color="#9a9aa0"/><stop offset="0.5" stop-color="#e6e6ea"/><stop offset="0.75" stop-color="#7d7d84"/><stop offset="1" stop-color="#cfcfd4"/></linearGradient>' +
-        '<radialGradient id="' + uid + 'f" cx="0.5" cy="0.38" r="0.7"><stop offset="0" stop-color="#2a2a2e"/><stop offset="1" stop-color="#0b0b0d"/></radialGradient>' +
+        '<linearGradient id="' + uid + 'b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f7f7f8"/><stop offset="0.18" stop-color="#b8b8be"/><stop offset="0.36" stop-color="#ececf0"/><stop offset="0.52" stop-color="#8e8e94"/><stop offset="0.7" stop-color="#d8d8de"/><stop offset="0.86" stop-color="#9a9aa0"/><stop offset="1" stop-color="#efeff2"/></linearGradient>' +
+        '<linearGradient id="' + uid + 'g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgba(255,255,255,0.72)"/><stop offset="0.45" stop-color="rgba(255,255,255,0.08)"/><stop offset="1" stop-color="rgba(255,255,255,0.28)"/></linearGradient>' +
+        '<radialGradient id="' + uid + 'f" cx="0.5" cy="0.38" r="0.72"><stop offset="0" stop-color="#2c2c31"/><stop offset="1" stop-color="#09090b"/></radialGradient>' +
         '<linearGradient id="' + uid + 'h" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffb340"/><stop offset="1" stop-color="#ff6a00"/></linearGradient>' +
         '<linearGradient id="' + uid + 'c" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#64d2ff"/><stop offset="1" stop-color="#0a84ff"/></linearGradient>' +
+        '<linearGradient id="' + uid + 'n" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="rgba(255,255,255,0.28)"/><stop offset="1" stop-color="rgba(255,255,255,0.08)"/></linearGradient>' +
+        '<filter id="' + uid + 's" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="7"/></filter>' +
       "</defs>" +
-      '<circle class="dial-glow" cx="150" cy="150" r="140"/>' +
+      '<circle class="dial-glow" cx="150" cy="150" r="148" filter="url(#' + uid + 's)" stroke="url(#' + uid + glowStroke + ')"/>' +
       '<circle class="dial-bezel" cx="150" cy="150" r="144" fill="url(#' + uid + 'b)"/>' +
+      '<circle class="dial-glass" cx="150" cy="150" r="140" fill="none" stroke="url(#' + uid + 'g)" stroke-width="3"/>' +
       '<circle class="dial-bezel-inner" cx="150" cy="150" r="136"/>' +
       '<circle class="dial-face" cx="150" cy="150" r="134" fill="url(#' + uid + 'f)"/>' +
       '<path class="dial-track" d="' + dialArc(cx, cy, 128, DIAL_START, DIAL_START + DIAL_SWEEP) + '"/>' +
-      active.replace('class="dial-active"', 'class="dial-active" stroke="url(#' + uid + (st === "cooling" ? "c" : "h") + ')"') +
+      active +
       ticks + marks +
-      '<text class="dial-room" x="150" y="104" text-anchor="middle">' + esc(room) + "</text>" +
-      '<text class="dial-status" x="150" y="126" text-anchor="middle">' + esc(status) + "</text>" +
-      '<text class="dial-temp" x="150" y="184" text-anchor="middle">' + esc(dialDeg(cur)) + "</text>" +
-      '<text class="dial-target" x="150" y="212" text-anchor="middle">' + esc(target) + "</text>" +
-      '<text class="dial-hum" x="150" y="232" text-anchor="middle">' + esc(hum) + "</text>" +
+      '<text class="dial-temp" x="150" y="168" text-anchor="middle">' + esc(dialDeg(cur)) + "</text>" +
+      '<text class="dial-hum" x="150" y="196" text-anchor="middle">' + esc(hum) + "</text>" +
       "</svg>";
   }
 
@@ -1148,8 +1219,8 @@
         "</div></div>";
     };
     var sets = "";
-    if (canHeat) sets += step("heat", d.heatSetpointF, true);
-    if (canCool) sets += step("cool", d.coolSetpointF, true);
+    if (d.heatSetpointF != null) sets += step("heat", d.heatSetpointF, canHeat);
+    if (d.coolSetpointF != null) sets += step("cool", d.coolSetpointF, canCool);
     return '<div class="dial-card' + (embedded ? "" : " card") + '" data-dial-id="' + esc(d.id) + '" data-mode="' + esc(mode) + '"' +
       ' data-heat="' + esc(d.heatSetpointF == null ? "" : d.heatSetpointF) + '" data-cool="' + esc(d.coolSetpointF == null ? "" : d.coolSetpointF) + '">' +
       '<div class="dial-wrap">' + dialSvg(d) +

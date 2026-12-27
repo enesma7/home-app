@@ -600,35 +600,33 @@ html[data-theme="dark"] .energy-track .tick { background: rgba(255, 255, 255, 0.
 
 /* ---------- Nest dial ---------- */
 .dial-card { display: flex; flex-direction: column; align-items: center; }
-.dial-wrap { position: relative; width: min(100%, 220px); aspect-ratio: 1 / 1; margin: 0 auto; }
-.climate-page .dial-wrap { width: min(100%, 320px); }
+.dial-wrap { position: relative; width: min(100%, 248px); aspect-ratio: 1 / 1; margin: 0 auto; }
+.climate-page .dial-wrap { width: min(100%, 312px); }
 .dial-svg, .dial-hit { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .dial-hit { z-index: 2; }
 .dial-ring-hit { fill: none; stroke: transparent; stroke-width: 44; pointer-events: stroke; touch-action: none; cursor: grab; }
 .dial-center-hit { fill: transparent; pointer-events: all; cursor: pointer; touch-action: manipulation; }
 .dial-card.dial-dragging .dial-ring-hit { cursor: grabbing; }
 .dial-bezel-inner { fill: #1c1c1f; }
-.dial-track { fill: none; stroke: rgba(255, 255, 255, 0.12); stroke-width: 6; stroke-linecap: round; }
-.dial-active { fill: none; stroke-width: 6; stroke-linecap: round; }
-.dial-tick { stroke: rgba(255, 255, 255, 0.22); stroke-width: 1.5; }
-.dial-tick.major { stroke: rgba(255, 255, 255, 0.45); stroke-width: 2; }
-.dial-glow { fill: none; stroke: rgba(255, 255, 255, 0.06); stroke-width: 10; }
-.state-heating .dial-glow { stroke: rgba(255, 122, 24, 0.45); }
-.state-cooling .dial-glow { stroke: rgba(10, 132, 255, 0.45); }
-.state-idle .dial-glow { stroke: rgba(255, 255, 255, 0.10); }
+.dial-track { fill: none; stroke: rgba(255, 255, 255, 0.14); stroke-width: 7; stroke-linecap: round; }
+.dial-active { fill: none; stroke-width: 8; stroke-linecap: round; filter: drop-shadow(0 0 6px rgba(255, 180, 80, 0.55)); }
+.state-cooling .dial-active { filter: drop-shadow(0 0 6px rgba(80, 180, 255, 0.55)); }
+.state-off .dial-active, .state-idle .dial-active { filter: drop-shadow(0 0 5px rgba(255, 255, 255, 0.28)); }
+.dial-tick { stroke: rgba(255, 255, 255, 0.28); stroke-width: 1.4; }
+.dial-tick.major { stroke: rgba(255, 255, 255, 0.55); stroke-width: 2; }
+.dial-glow { fill: none; stroke-width: 18; opacity: 0.95; }
+.state-heating .dial-glow, .state-idle .dial-glow { opacity: 1; }
+.state-off .dial-glow { opacity: 0.55; }
+.dial-glass { opacity: 0.9; }
+.dial-active.saved { opacity: 0.45; }
 .dial-set { stroke: #fff; stroke-width: 2.5; }
 .dial-set-heat { fill: #ff8a1f; }
 .dial-set-cool { fill: #2f9bff; }
 .dial-set.dragging { stroke-width: 4; }
 .dial-cur { fill: #ffffff; stroke: rgba(0, 0, 0, 0.35); stroke-width: 1.5; }
 .dial-svg text { font-family: var(--font); fill: #f5f5f7; }
-.dial-room { font-size: 15px; font-weight: 600; fill: #d1d1d6; }
-.dial-status { font-size: 13px; font-weight: 600; fill: #a1a1a6; letter-spacing: 0.02em; }
-.state-heating .dial-status { fill: #ffb340; }
-.state-cooling .dial-status { fill: #64d2ff; }
-.dial-temp { font-size: 60px; font-weight: 300; letter-spacing: -0.03em; }
-.dial-target { font-size: 14px; font-weight: 600; fill: #e5e5ea; }
-.dial-hum { font-size: 11.5px; fill: #8e8e93; }
+.dial-temp { font-size: 64px; font-weight: 700; letter-spacing: -0.045em; }
+.dial-hum { font-size: 12px; fill: #8e8e93; }
 .tstat-sets { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 4px; justify-content: center; }
 .tstat-set .label { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
 .tstat-ctl { display: flex; align-items: center; gap: 10px; }
@@ -637,12 +635,49 @@ html[data-theme="dark"] .energy-track .tick { background: rgba(255, 255, 255, 0.
 .climate-page { display: grid; grid-template-columns: minmax(0, 420px); justify-content: start; }
 
 /* ---------- Billing ---------- */
+.bill-filters {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 2px 0 12px;
+  margin: 0 0 4px;
+  scrollbar-width: none;
+}
+.bill-filters::-webkit-scrollbar { display: none; }
+.bill-filter {
+  flex: none;
+  border: 1px solid var(--hairline);
+  background: var(--card);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 8px 14px;
+  font-size: 13.5px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.bill-filter.active {
+  background: var(--active-bg);
+  color: var(--active-fg);
+  border-color: transparent;
+}
 .bill-summary {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
-  margin-bottom: 14px;
+  margin-bottom: 8px;
 }
+.sub-total-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 10px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.sub-total-line strong { font-size: 22px; color: var(--text); }
+.cancelled-list { margin-top: 10px; }
 .wallet-card { display: flex; flex-direction: column; gap: 8px; min-height: 112px; }
 .wallet-kicker { font-size: 13px; font-weight: 650; color: var(--muted); }
 .wallet-value { font-size: 28px; font-weight: 700; letter-spacing: -0.035em; }
@@ -701,8 +736,8 @@ html[data-theme="dark"] .energy-track .tick { background: rgba(255, 255, 255, 0.
 .hb-h-amt { font-weight: 650; text-align: right; }
 .section-label { font-size: 13px; font-weight: 700; color: var(--muted); margin: 18px 0 10px; letter-spacing: 0.01em; }
 
-.loan-card { gap: 12px; }
-.loan-toggle { display: flex; flex-direction: column; gap: 12px; width: 100%; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.loan-card { gap: 10px; }
+.loan-toggle { display: flex; flex-direction: column; gap: 10px; width: 100%; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .loan-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .loan-head-right { display: flex; align-items: center; gap: 10px; }
 .loan-balance-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
@@ -796,7 +831,8 @@ html[data-theme="dark"] .sub-badge-cancelled { background: rgba(255, 69, 58, 0.2
   }
   .tabbar a.active { color: var(--text); background: var(--chip); }
   .page-title { font-size: 30px; margin-bottom: 14px; }
-  .cam-wall, .home-vitals, .bill-summary, .settings-grid, .g2, .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .cam-wall, .home-vitals, .settings-grid, .g2, .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .bill-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .vital-row, .launch-row { grid-template-columns: 1fr 1fr; }
   .launch-tile { min-height: 112px; padding: 14px; }
   .launch-title { font-size: 15px; }
