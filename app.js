@@ -7,6 +7,7 @@
   var CLIENT_ID = String(CFG.GOOGLE_CLIENT_ID || "").trim();
   var OWNER_HASH = String(CFG.OWNER_EMAIL_SHA256 || "").toLowerCase();
   var SESSION_KEY = "homeapp.session";
+  var DEVICE_KEY = "homeapp.deviceSession";
   var PREFIX = "homeapp.";
 
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
@@ -122,6 +123,85 @@
     try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
   }
 
+  /* ---------- Trusted device session (up to 1 year) ---------- */
+  function readDeviceSession() {
+    try {
+      var d = JSON.parse(localStorage.getItem(DEVICE_KEY) || "null");
+      if (d && typeof d.token === "string" && d.token.length >= 48 && d.token.length <= 256 && Number(d.expiresAt) > Date.now()) return d;
+    } catch (e) {}
+    return null;
+  }
+  function writeDeviceSession(token, expiresAt) {
+    try { localStorage.setItem(DEVICE_KEY, JSON.stringify({ token: token, expiresAt: Number(expiresAt) })); } catch (e) {}
+  }
+  function clearDeviceSession() {
+    try { localStorage.removeItem(DEVICE_KEY); } catch (e) {}
+  }
+  function clearAllSessions() { clearSession(); clearDeviceSession(); }
+
+  // Credentials for a backend call: trusted device token when present, otherwise the Google ID token.
+  function authFields() {
+    var d = readDeviceSession();
+    if (d) return { deviceToken: d.token };
+    var s = readSession();
+    if (s) return { idToken: s.cred };
+    return null;
+  }
+
+  function deviceLabel() {
+    var ua = navigator.userAgent || "";
+    if (/iPhone/.test(ua)) return "iPhone";
+    if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return "iPad";
+    if (/Android/.test(ua)) return "Android";
+    if (/Macintosh|Mac OS X/.test(ua)) return "Mac";
+    if (/Windows/.test(ua)) return "Windows";
+    if (/CrOS/.test(ua)) return "Chromebook";
+    if (/Linux/.test(ua)) return "Linux";
+    return "Browser";
+  }
+
+  // Raw POST that does not depend on the stored session (used for session.issue right after Google sign-in).
+  async function rawPost(body) {
+    if (!apiConfiguredSafe()) return { ok: false, error: "api_not_configured" };
+    try {
+      var res = await fetch(String(CFG.API_URL || "").trim(), {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(body),
+        redirect: "follow",
+        credentials: "omit",
+        cache: "no-store"
+      });
+      var data = await res.json();
+      return data && typeof data === "object" ? data : { ok: false, error: "bad_response" };
+    } catch (e) {
+      return { ok: false, error: "network" };
+    }
+  }
+
+  function apiConfiguredSafe() { return /^https:\/\/script\.google\.com\//.test(String(CFG.API_URL || "").trim()); }
+
+  // Ask the backend for a long-lived trusted device token. Requires the fresh Google ID token.
+  // If the backend does not support it yet, silently keep using the Google session.
+  async function issueDeviceSession(idToken) {
+    if (!load("remember", true)) { clearDeviceSession(); return; }
+    var data = await rawPost({ idToken: idToken, action: "session.issue", deviceLabel: deviceLabel() });
+    if (data && data.ok && typeof data.deviceToken === "string" && data.deviceToken.length >= 48 && Number(data.expiresAt) > Date.now()) {
+      writeDeviceSession(data.deviceToken, data.expiresAt);
+    }
+  }
+
+  var expiringSession = false;
+  function expireSession() {
+    if (expiringSession || $("#app").hidden) { clearAllSessions(); return; }
+    expiringSession = true;
+    clearAllSessions();
+    resetLiveState();
+    try { if (window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect(); } catch (e) {}
+    showGate("Session expired \u2014 please sign in again.", true);
+    expiringSession = false;
+  }
+
   function gateMessage(text, isError) {
     var m = $("#gate-msg");
     m.textContent = text || "";
@@ -151,6 +231,7 @@
     }
     writeSession(response.credential, exp, load("remember", true));
     showApp();
+    issueDeviceSession(response.credential);
   }
 
   var gsiReady = false;
@@ -195,14 +276,27 @@
     });
   }
 
-  async function signOut() {
-    clearSession();
+  function resetLiveState() {
     LIVE.started = false; LIVE.statusKnown = false; LIVE.teslaConnected = false; LIVE.nestConnected = false;
     LIVE.battery = null; LIVE.charging = false; LIVE.devices = [];
     HB.bills = []; HB.loaded = false; HB.error = ""; HB.editing = ""; HB.fetchedAt = null; HB.open = "";
     HS.list = []; HS.loaded = false; HS.error = ""; HS.open = "";
     HL.loan = null; HL.loaded = false; HL.error = ""; HL.open = false;
     camStopAll();
+  }
+
+  async function signOutAllDevices() {
+    var auth = authFields();
+    var res = auth ? await rawPost(Object.assign({ action: "session.revokeAll" }, auth)) : null;
+    await signOut();
+    if (res && res.ok && res.revoked) showGate("Signed out of all devices.");
+    else if (res && res.error === "unknown_action") showGate("Signed out on this device. Sign out all devices needs the backend update.");
+    else showGate("Signed out on this device. Could not reach the backend to sign out other devices.", true);
+  }
+
+  async function signOut() {
+    clearAllSessions();
+    resetLiveState();
     try { if (window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect(); } catch (e) {}
     showGate("Signed out.");
   }
@@ -821,7 +915,7 @@
       "</section>" +
       '<section class="card"><h2>Theme</h2><div id="theme-seg-settings" class="theme-seg" role="group" aria-label="Theme"></div>' +
       '<label class="check mt12"><input type="checkbox" id="remember"' + (load("remember", true) ? " checked" : "") + "> Keep Me Signed In</label></section>" +
-      '<section class="card"><h2>Account</h2><button class="btn danger auto" type="button" id="signout">Sign Out</button></section>' +
+      '<section class="card"><h2>Account</h2><div class="account-actions"><button class="btn danger auto" type="button" id="signout">Sign Out</button><button class="btn secondary auto" type="button" id="signout-all">Sign Out All Devices</button></div><p class="fine">Sign Out ends this device only. Sign Out All Devices ends every trusted device.</p></section>' +
       "</div>";
   };
 
@@ -849,7 +943,7 @@
 
   document.addEventListener("change", function (ev) {
     var t = ev.target;
-    if (t.id === "remember") { save("remember", t.checked); if (!t.checked) { try { localStorage.removeItem(SESSION_KEY); } catch (e) {} } }
+    if (t.id === "remember") { save("remember", t.checked); if (!t.checked) { try { localStorage.removeItem(SESSION_KEY); } catch (e) {} clearDeviceSession(); } }
   });
 
   document.addEventListener("click", function (ev) {
@@ -857,6 +951,7 @@
     if (!t) return;
     if (t.hasAttribute("data-theme-set")) { save("theme", t.getAttribute("data-theme-set")); applyTheme(); return; }
     if (t.id === "signout") { signOut(); return; }
+    if (t.id === "signout-all") { signOutAllDevices(); return; }
     if (t.hasAttribute("data-connect")) { startConnect(t.getAttribute("data-connect")); return; }
     if (t.hasAttribute("data-bill-filter")) { HB.filter = t.getAttribute("data-bill-filter") || "all"; rerenderLive(); return; }
     if (t.hasAttribute("data-loan-toggle")) { HL.open = !HL.open; rerenderLive(); return; }
@@ -893,9 +988,9 @@
 
   async function api(action, extra) {
     if (!apiConfigured()) return { ok: false, error: "api_not_configured" };
-    var s = readSession();
-    if (!s) return { ok: false, error: "signed_out" };
-    var body = Object.assign({ idToken: s.cred, action: action }, extra || {});
+    var auth = authFields();
+    if (!auth) return { ok: false, error: "signed_out" };
+    var body = Object.assign({}, extra || {}, auth, { action: action });
     try {
       var res = await fetch(API_URL, {
         method: "POST",
@@ -906,7 +1001,9 @@
         cache: "no-store"
       });
       var data = await res.json();
-      return data && typeof data === "object" ? data : { ok: false, error: "bad_response" };
+      if (!data || typeof data !== "object") return { ok: false, error: "bad_response" };
+      if (data.ok === false && data.error === "unauthorized") expireSession();
+      return data;
     } catch (e) {
       return { ok: false, error: "network" };
     }
@@ -1534,8 +1631,8 @@
     if (sid) {
       if (opts.unload && navigator.sendBeacon) {
         try {
-          var sess = readSession();
-          if (sess) navigator.sendBeacon(API_URL, new Blob([JSON.stringify({ idToken: sess.cred, action: "nestWebRtcStop", device: id, mediaSessionId: sid })], { type: "text/plain;charset=utf-8" }));
+          var auth = authFields();
+          if (auth) navigator.sendBeacon(API_URL, new Blob([JSON.stringify(Object.assign({ action: "nestWebRtcStop", device: id, mediaSessionId: sid }, auth))], { type: "text/plain;charset=utf-8" }));
         } catch (e) {}
       } else api("nestWebRtcStop", { device: id, mediaSessionId: sid });
     }
@@ -1753,10 +1850,17 @@
   }
 
   (async function boot() {
+    if (readDeviceSession()) { showApp(); return; }
+    clearDeviceSession();
     var s = readSession();
     if (s && CLIENT_ID) {
       var exp = await verifyCredential(s.cred);
-      if (exp) { showApp(); return; }
+      if (exp) {
+        showApp();
+        // Upgrade a still-valid Google session to a trusted device session.
+        issueDeviceSession(s.cred);
+        return;
+      }
     }
     clearSession();
     showGate();
