@@ -1,6 +1,5 @@
-/* HOME APP — static Command Center for GitHub Pages.
-   Sign-in: Google Identity Services only. No personal data ships with this site;
-   everything the owner enters stays in this browser's localStorage. */
+/* Home — static personal home app for GitHub Pages.
+   Sign-in: Google Identity Services only. No personal data ships with this site. */
 (function () {
   "use strict";
 
@@ -18,11 +17,10 @@
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   }
-  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
-  function money(n) { return "$" + (Number(n) || 0).toFixed(2); }
-  function todayISO() { var d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+  var MONEY = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+  function money(n) { return MONEY.format(Number(n) || 0); }
+  function moneyOrDash(n) { return (n === null || n === undefined || n === "" || isNaN(Number(n))) ? "\u2014" : money(n); }
 
-  /* ---------- Storage ---------- */
   function load(key, fallback) {
     try { var raw = localStorage.getItem(PREFIX + key); return raw == null ? fallback : JSON.parse(raw); }
     catch (e) { return fallback; }
@@ -42,15 +40,31 @@
 
   /* ---------- Theme ---------- */
   var media = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+  function themePref() { return load("theme", "light"); }
   function applyTheme() {
-    var pref = load("theme", "light");
+    var pref = themePref();
     var dark = pref === "dark" || (pref === "system" && media && media.matches);
     document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
     var meta = $('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", dark ? "#000000" : "#f5f5f7");
+    if (meta) meta.setAttribute("content", dark ? "#0a0a0c" : "#f5f5f7");
+    renderThemeControls();
   }
   if (media && media.addEventListener) media.addEventListener("change", applyTheme);
   applyTheme();
+
+  function themeSegHtml() {
+    var pref = themePref();
+    return ["light", "dark", "system"].map(function (v) {
+      var label = v === "light" ? "Light" : v === "dark" ? "Dark" : "System";
+      return '<button type="button" data-theme-set="' + v + '"' + (pref === v ? ' class="active"' : "") + ">" + label + "</button>";
+    }).join("");
+  }
+  function renderThemeControls() {
+    var side = $("#theme-seg");
+    if (side) side.innerHTML = themeSegHtml();
+    var page = $("#theme-seg-settings");
+    if (page) page.innerHTML = themeSegHtml();
+  }
 
   /* ---------- Google Sign-In ---------- */
   function b64urlDecode(str) {
@@ -72,7 +86,6 @@
     return r === 0;
   }
 
-  // Returns the token expiry (seconds) when the credential is valid for the owner, otherwise null.
   async function verifyCredential(jwt) {
     try {
       if (!CLIENT_ID || !/^[0-9a-f]{64}$/.test(OWNER_HASH)) return null;
@@ -185,289 +198,219 @@
   async function signOut() {
     clearSession();
     LIVE.started = false; LIVE.statusKnown = false; LIVE.teslaConnected = false; LIVE.nestConnected = false;
-    LIVE.battery = null; LIVE.devices = [];
-    HB.bills = []; HB.loaded = false; HB.error = ""; HB.editing = ""; HB.fetchedAt = null;
+    LIVE.battery = null; LIVE.charging = false; LIVE.devices = [];
+    HB.bills = []; HB.loaded = false; HB.error = ""; HB.editing = ""; HB.fetchedAt = null; HB.open = "";
     HS.list = []; HS.loaded = false; HS.error = ""; HS.open = "";
     HL.loan = null; HL.loaded = false; HL.error = ""; HL.open = false;
     camStopAll();
     try { if (window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect(); } catch (e) {}
-    closeDrawer();
     showGate("Signed out.");
   }
 
-  /* ---------- Sections ---------- */
+  /* ---------- Navigation ---------- */
+  var ICONS = {
+    home: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z"/></svg>',
+    cameras: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="13" height="10" rx="2.5"/><path d="m16 10 5-2.5v9L16 14"/></svg>',
+    climate: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v10.2"/><circle cx="12" cy="16.5" r="3.5"/><path d="M12 7h2.5"/></svg>',
+    billing: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18"/><path d="M8 15h3"/></svg>',
+    settings: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M4.9 6.5l1.6 1.6M17.5 15.9l1.6 1.6M3.5 12h2.2M18.3 12h2.2M4.9 17.5l1.6-1.6M17.5 8.1l1.6-1.6"/></svg>',
+    lock: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="3"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15" r="1.3" fill="currentColor" stroke="none"/><path d="M12 16.2v1.8"/></svg>',
+    garage: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 10.5 12 4l8.5 6.5"/><path d="M5.5 9.5V20h13V9.5"/><rect x="8" y="12" width="8" height="8" rx="1"/><path d="M8 14.7h8M8 17.3h8"/></svg>',
+    open: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8.5 7H17v8.5"/></svg>',
+    play: '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 6.5v11l9-5.5z"/></svg>',
+    stop: '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>',
+    mute: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4h3l4 3V7L7 10H4z"/><path d="m16 10 4 4M20 10l-4 4"/></svg>',
+    unmute: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4h3l4 3V7L7 10H4z"/><path d="M16 9.5a4 4 0 0 1 0 5"/><path d="M18.2 7.5a7 7 0 0 1 0 9"/></svg>',
+    full: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M20 15v5h-5"/></svg>'
+  };
+
   var SECTIONS = [
-    { id: "overview", label: "Overview" },
-    { id: "security", label: "Security & Cameras" },
-    { id: "doors", label: "Doors & Locks" },
-    { id: "lighting", label: "Lighting" },
-    { id: "climate", label: "Climate Control" },
-    { id: "devices", label: "Appliances & Devices" },
-    { id: "energy", label: "Energy Management" },
-    { id: "cybertruck", label: "Tesla Cybertruck" },
-    { id: "bills", label: "Billing" },
-    { id: "expenses", label: "Home Expenses" },
-    { id: "maintenance", label: "Maintenance" },
-    { id: "assistant", label: "AI Home Assistant" },
+    { id: "home", label: "Home" },
+    { id: "cameras", label: "Cameras" },
+    { id: "climate", label: "Climate" },
+    { id: "billing", label: "Billing" },
     { id: "settings", label: "Settings" }
   ];
+  var ALIASES = { overview: "home", security: "cameras", bills: "billing", doors: "home", lighting: "home", devices: "settings", energy: "billing", cybertruck: "home", expenses: "billing", maintenance: "home", assistant: "home" };
+
   function sectionById(id) { for (var i = 0; i < SECTIONS.length; i++) if (SECTIONS[i].id === id) return SECTIONS[i]; return null; }
-
-  function navOrder() {
-    var saved = load("nav.order", []);
-    var ids = SECTIONS.map(function (s) { return s.id; });
-    var order = saved.filter(function (id) { return ids.indexOf(id) >= 0; });
-    ids.forEach(function (id) { if (order.indexOf(id) < 0) order.push(id); });
-    return order;
-  }
-  function navHidden() { return load("nav.hidden", []); }
-
-  var INTEGRATIONS = [
-    { id: "nest", vendor: "Google", name: "Google Nest", what: "Nest thermostats, cameras, doorbells, and locks", note: "Google Nest is not linked. Thermostat and camera readings stay blank until Nest reports them." },
-    { id: "googlehome", vendor: "Google", name: "Google Home", what: "Google Home speakers, displays, and rooms", note: "Google Home is not linked. Speakers and displays appear only after the Google Home account reports them." },
-    { id: "ring", vendor: "Amazon", name: "Amazon Ring", what: "Ring cameras, doorbells, and alarm devices", note: "Ring is not linked. No camera feed or alarm state is shown." },
-    { id: "thinq", vendor: "LG", name: "LG ThinQ", what: "LG appliances", note: "LG ThinQ is not linked. Appliance status stays blank until ThinQ reports it." },
-    { id: "smartthings", vendor: "Samsung", name: "Samsung SmartThings", what: "Samsung appliances, sensors, and other SmartThings devices", note: "SmartThings is not linked. Devices appear only after the Samsung account reports them." },
-    { id: "myq", vendor: "Chamberlain", name: "myQ", what: "myQ garage door opener", note: "myQ is not linked. This app cannot read or control the garage door, so garage door state stays unknown." }
-  ];
-
   function currentSection() {
     var id = (location.hash || "").replace(/^#\/?/, "");
-    return sectionById(id) ? id : "overview";
+    if (ALIASES[id]) id = ALIASES[id];
+    return sectionById(id) ? id : "home";
   }
 
-  function unreadCount() { return load("notifications", []).filter(function (n) { return !n.read; }).length; }
-
-  function renderPills() {
-    $("#topbar").innerHTML = '<span class="spacer"></span>';
-    $("#top-pills-mobile").innerHTML = "";
+  function navLink(s, cur) {
+    return '<a href="#/' + s.id + '" data-id="' + s.id + '"' + (s.id === cur ? ' class="active" aria-current="page"' : "") + ">" + ICONS[s.id] + "<span>" + esc(s.label) + "</span></a>";
   }
-
   function renderNav() {
     var cur = currentSection();
-    var hidden = navHidden();
-    $("#nav").innerHTML = navOrder().filter(function (id) { return hidden.indexOf(id) < 0 || id === cur; }).map(function (id) {
-      var s = sectionById(id);
-      return '<a href="#/' + id + '" data-id="' + id + '"' + (id === cur ? ' class="active" aria-current="page"' : "") + ">" + esc(s.label) + "</a>";
-    }).join("");
+    $("#nav").innerHTML = SECTIONS.map(function (s) { return navLink(s, cur); }).join("");
+    $("#tabbar").innerHTML = SECTIONS.map(function (s) { return navLink(s, cur); }).join("");
+    renderThemeControls();
   }
 
-  function openDrawer() { $("#sidebar").classList.add("open"); $("#scrim").hidden = false; $("#menu-btn").setAttribute("aria-expanded", "true"); }
-  function closeDrawer() { $("#sidebar").classList.remove("open"); $("#scrim").hidden = true; $("#menu-btn").setAttribute("aria-expanded", "false"); }
-
-  function header(title, sub) {
-    return '<div class="eyebrow">HOME APP</div><h1 class="page-title">' + esc(title) + "</h1>" + (sub ? '<p class="page-sub">' + esc(sub) + "</p>" : "");
-  }
-
-  function truckCard(extraClass) {
+  function truckCard() {
     var connected = LIVE.teslaConnected;
     var has = connected && LIVE.battery !== null && !isNaN(Number(LIVE.battery));
     var n = has ? Math.max(0, Math.min(100, Math.round(Number(LIVE.battery)))) : 0;
-    var below;
-    if (connected) {
-      below = '<div class="battery"><div class="label">Battery</div><div class="pct">' + (has ? n + "%" : "&mdash;") + '</div>' +
-        '<progress class="bar" max="100" value="' + n + '" aria-label="Battery"></progress>' +
-        "</div>";
-    } else {
-      below = '<div class="battery"><div class="label">Battery</div><div class="pct">&mdash;</div><progress class="bar" max="100" value="0" aria-label="Battery"></progress>' +
-        (apiConfigured() && LIVE.statusKnown ? '<div><button class="btn auto mt" type="button" data-connect="tesla">Connect Tesla</button></div>'
-          : '<div class="desc">' + (apiConfigured() ? (LIVE.apiError ? esc(apiErrorText(LIVE.apiError)) : "Checking Tesla connection…") : "Tesla Fleet API is not linked. Battery percentage stays blank until a real reading arrives.") + "</div>") +
-        "</div>";
-    }
-    return '<section class="card truck-card ' + (extraClass || "") + '" aria-label="Tesla Cybertruck">' +
-      '<div class="truck-img-wrap"><img class="truck-img" src="cybertruck-cutout.png" alt="Gloss-black Tesla Cybertruck" width="1310" height="742" decoding="async"></div>' +
-      below + "</section>";
+    var tone = !has ? "empty" : n < 15 ? "low" : n < 30 ? "mid" : "ok";
+    var charging = !!(connected && LIVE.charging);
+    var fillH = has ? n : 0;
+    var fillY = 100 - fillH;
+    return '<section class="card truck-card" aria-label="Tesla Cybertruck">' +
+      '<div class="truck-stage">' +
+        '<div class="truck-img-wrap"><img class="truck-img" src="assets/cybertruck-gloss-black.webp" alt="Gloss-black Tesla Cybertruck" width="1020" height="352" decoding="async"></div>' +
+        '<div class="energy' + (charging ? " charging" : "") + '" role="meter" aria-valuemin="0" aria-valuemax="100"' + (has ? ' aria-valuenow="' + n + '"' : "") + ' aria-label="Battery">' +
+          '<div class="energy-readout">' + (has ? n + "%" : "\u2014") + "</div>" +
+          '<div class="energy-scale">' +
+            '<span class="energy-cap">100%</span>' +
+            '<div class="energy-track tone-' + tone + '">' +
+              '<svg viewBox="0 0 14 100" preserveAspectRatio="none" aria-hidden="true"><rect class="energy-fill" x="1.5" y="' + fillY + '" width="11" height="' + fillH + '" rx="5.5"/></svg>' +
+              '<i class="tick t75"></i><i class="tick t50"></i><i class="tick t25"></i>' +
+            "</div>" +
+            '<span class="energy-cap">0%</span>' +
+          "</div>" +
+        "</div>" +
+      "</div></section>";
   }
 
-  function integrationCards() {
-    return '<div class="grid g3">' + INTEGRATIONS.map(function (g) {
-      var linked = g.id === "nest" && LIVE.nestConnected;
-      var state = linked ? "Connected. " + nestThermostats().length + " thermostat(s), " + nestCameras().length + " camera(s)/doorbell(s) reported." : g.note;
-      return '<div class="inner"><div class="vendor">' + esc(g.vendor) + '</div><h3>' + esc(g.name) + '</h3><div class="muted small">' + (linked ? "Connected" : "Not linked") + '</div><div class="what">' + esc(g.what) + '</div><div class="state">' + esc(state) + "</div></div>";
-    }).join("") + "</div>";
-  }
-
-  /* ---------- Data helpers ---------- */
-  function bills() { return load("bills", []); }
-  function expenses() { return load("expenses", []); }
-  function maint() { return load("maintenance", []); }
-  function isOverdue(b) { return !b.paid && b.due && b.due < todayISO(); }
-  function sumIn(list, key, prefix) { return list.filter(function (x) { return String(x[key] || "").indexOf(prefix) === 0; }).reduce(function (a, x) { return a + (Number(x.amount) || 0); }, 0); }
-
-  /* ---------- Overview quick-launch tiles (open the maker's iPhone app; no live lock/garage state) ---------- */
-  var LAUNCH_ICONS = {
-    lock: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="3"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15" r="1.3" fill="currentColor" stroke="none"/><path d="M12 16.2v1.8"/></svg>',
-    garage: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 10.5 12 4l8.5 6.5"/><path d="M5.5 9.5V20h13V9.5"/><rect x="8" y="12" width="8" height="8" rx="1"/><path d="M8 14.7h8M8 17.3h8"/></svg>',
-    open: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8.5 7H17v8.5"/></svg>'
-  };
+  var LAUNCH_ICONS = ICONS;
   function launchTile(href, icon, title, sub) {
     return '<a class="card launch-tile" href="' + href + '" aria-label="' + esc(title) + ". Opens the " + esc(sub) + ' app">' +
       '<span class="launch-top"><span class="launch-icon">' + LAUNCH_ICONS[icon] + '</span><span class="launch-open">' + LAUNCH_ICONS.open + "</span></span>" +
-      '<span class="launch-text"><span class="launch-title">' + esc(title) + '</span><span class="launch-sub">' + esc(sub) + " \u00b7 Open app</span></span></a>";
+      '<span class="launch-text"><span class="launch-title">' + esc(title) + '</span><span class="launch-sub">' + esc(sub) + "</span></span></a>";
   }
   function launchTilesRow() {
-    // Front door lock: Sifely Smart Lock app (sifely://). Garage: myQ app (iOS scheme myliftmaster://).
     return '<div class="launch-row">' +
       launchTile("sifely://", "lock", "Front Door Lock", "Sifely") +
       launchTile("myliftmaster://", "garage", "Garage Door", "myQ") +
       "</div>";
   }
 
+  /* ---------- Weather (Open-Meteo, city-level only) ---------- */
+  var WX = { temp: null, code: null, aqi: null, loaded: false };
+  var WX_LAT = "34.1064", WX_LON = "-117.3703";
+
+  function skyLabel(code) {
+    var n = Number(code);
+    if (n === 0) return "Sunny";
+    if (n === 1) return "Mostly Sunny";
+    if (n === 2) return "Partly Cloudy";
+    if (n === 3) return "Cloudy";
+    if (n === 45 || n === 48) return "Fog";
+    if (n >= 51 && n <= 57) return "Drizzle";
+    if (n >= 61 && n <= 67) return "Rain";
+    if (n >= 71 && n <= 77) return "Snow";
+    if (n >= 80 && n <= 82) return "Showers";
+    if (n >= 85 && n <= 86) return "Snow Showers";
+    if (n >= 95) return "Thunderstorm";
+    return "Clear";
+  }
+  function aqiLabel(v) {
+    var n = Number(v);
+    if (!isFinite(n)) return "";
+    if (n <= 50) return "Good";
+    if (n <= 100) return "Moderate";
+    if (n <= 150) return "Unhealthy For Sensitive Groups";
+    if (n <= 200) return "Unhealthy";
+    if (n <= 300) return "Very Unhealthy";
+    return "Hazardous";
+  }
+  async function loadWeather() {
+    try {
+      var weatherUrl = "https://api.open-meteo.com/v1/forecast?latitude=" + WX_LAT + "&longitude=" + WX_LON + "&current=temperature_2m,weather_code&temperature_unit=fahrenheit&timezone=America%2FLos_Angeles";
+      var aqiUrl = "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=" + WX_LAT + "&longitude=" + WX_LON + "&current=us_aqi";
+      var pair = await Promise.all([
+        fetch(weatherUrl, { cache: "no-store" }).then(function (r) { return r.json(); }),
+        fetch(aqiUrl, { cache: "no-store" }).then(function (r) { return r.json(); })
+      ]);
+      var cur = pair[0] && pair[0].current ? pair[0].current : {};
+      var air = pair[1] && pair[1].current ? pair[1].current : {};
+      WX.temp = cur.temperature_2m == null ? null : Number(cur.temperature_2m);
+      WX.code = cur.weather_code;
+      WX.aqi = air.us_aqi == null ? null : Number(air.us_aqi);
+      WX.loaded = true;
+    } catch (e) {
+      WX.loaded = true;
+    }
+    if (currentSection() === "home") rerenderLive();
+  }
+  function weatherTiles() {
+    var temp = WX.temp == null || isNaN(WX.temp) ? "\u2014" : Math.round(WX.temp) + "\u00b0";
+    var sky = WX.code == null ? (WX.loaded ? "Unavailable" : "Updating") : skyLabel(WX.code);
+    var aqi = WX.aqi == null || isNaN(WX.aqi) ? "\u2014" : String(Math.round(WX.aqi));
+    var aq = WX.aqi == null ? (WX.loaded ? "Unavailable" : "Updating") : aqiLabel(WX.aqi);
+    return '<div class="vital-row">' +
+      '<div class="vital-tile"><div class="vital-label">Rialto</div><div class="vital-value">' + esc(temp) + " \u00b7 " + esc(sky) + '</div><div class="vital-sub">Local Weather</div></div>' +
+      '<div class="vital-tile"><div class="vital-label">Outdoor AQI</div><div class="vital-value">' + esc(aqi) + (aq && aqi !== "\u2014" ? " \u00b7 " + esc(aq) : "") + '</div><div class="vital-sub">Air Quality</div></div>' +
+      "</div>";
+  }
+
   /* ---------- Views ---------- */
   var VIEWS = {};
 
-  VIEWS.overview = function () {
-    var w = load("widgets", {});
-    var on = function (k) { return w[k] !== false; };
-    var b = bills(), m = maint();
-    var stats = [];
-    if (on("security")) {
-      var cams0 = nestCameras();
-      if (LIVE.nestConnected) stats.push(["Security", String(cams0.length), cams0.length + " Nest camera" + (cams0.length === 1 ? "" : "s") + "/doorbell" + (cams0.length === 1 ? "" : "s") + " reported."]);
-      else stats.push(["Security", "Not linked", "Ring is not linked. No camera feed or alarm state is shown."]);
+  function climateReadout(d) {
+    var mode = d.mode || "";
+    var big = "Off";
+    if (mode && mode !== "OFF") {
+      if (mode === "HEAT") big = fmtF(d.heatSetpointF);
+      else if (mode === "COOL") big = fmtF(d.coolSetpointF);
+      else big = fmtF(d.coolSetpointF != null ? d.coolSetpointF : d.heatSetpointF);
     }
-    if (on("doors")) stats.push(["Doors &amp; locks", "Unknown", "myQ is not linked. This app cannot read the garage door, so garage door state stays unknown."]);
-    if (on("lighting")) stats.push(["Lighting", "Not linked", "No lights are reporting."]);
-    if (on("climate")) {
-      var th0 = nestThermostats()[0];
-      if (!(LIVE.nestConnected && th0)) stats.push(["Climate", "&mdash;", LIVE.nestConnected ? "Nest reported no thermostat reading." : "No Nest thermostat reading is available."]);
+    var indoor = d.ambientTempF == null ? "" : "Indoor " + fmtF(d.ambientTempF);
+    return '<div class="climate-readout"><div><div class="climate-kicker">' + esc(deviceTitle(d) || "Hallway") + '</div><div class="climate-big">' + big + '</div>' +
+      (indoor ? '<div class="climate-indoor">' + indoor + "</div>" : "") + "</div></div>";
+  }
+
+  function climateHomeCard() {
+    var th = LIVE.nestConnected ? nestThermostats()[0] : null;
+    if (!th) {
+      if (LIVE.nestConnected) return "";
+      if (!LIVE.statusKnown) return "";
+      return '<section class="card climate-card"><div class="quiet-connect"><div><div class="climate-kicker">Hallway</div><div class="climate-big">Climate</div></div>' +
+        (apiConfigured() ? '<button class="btn sm" type="button" data-connect="nest">Connect Nest</button>' : "") + "</div></section>";
     }
-    if (on("devices")) {
-      var liveDeviceCount = LIVE.devices.length + (LIVE.teslaConnected ? 1 : 0);
-      var linkedNames = [];
-      if (LIVE.nestConnected) linkedNames.push("Google Nest");
-      if (LIVE.teslaConnected) linkedNames.push("Tesla");
-      var devDesc = linkedNames.length
-        ? linkedNames.join(" & ") + " linked"
-        : "0 of " + INTEGRATIONS.length + " manufacturer accounts linked.";
-      stats.push(["Devices", String(liveDeviceCount), devDesc]);
-    }
-    if (on("automations")) stats.push(["Automations", String(load("routines", []).filter(function (r) { return r.on; }).length), "Enabled routines"]);
+    return '<section class="card climate-card" aria-label="Hallway Climate">' + climateReadout(th) + thermostatCard(th, true) + "</section>";
+  }
 
-    var nextMaint = m.filter(function (x) { return !x.done; }).sort(function (a, c) { return String(a.due).localeCompare(String(c.due)); }).slice(0, 4);
-
-    var statsHtml = stats.length ? '<div class="grid g4">' + stats.map(function (s) {
-      return '<div class="card stat"><div class="label">' + s[0] + '</div><div class="value">' + s[1] + '</div><div class="desc">' + s[2] + "</div></div>";
-    }).join("") + "</div>" : "";
-    var quick = '<section class="card"><h2>Quick controls</h2><div class="chips">' +
-      ["Lock all doors", "Turn off all lights", "Activate security", "Home", "Away", "Sleep"].map(function (c) { return '<button class="chip" type="button" data-quick="' + esc(c) + '">' + esc(c) + "</button>"; }).join("") +
-      '</div><p class="muted small" class="mt12">Commands are sent only to a linked integration. Nothing is marked successful unless that integration confirms it.</p></section>';
-    var maintCard = !on("maintenance") ? "" : '<section class="card"><h2>Maintenance</h2>' + (nextMaint.length ? '<div class="list">' + nextMaint.map(function (x) {
-      return '<div class="row"><span class="grow">' + esc(x.title) + '</span><span class="right">' + esc(x.due) + "</span></div>";
-    }).join("") + "</div>" : '<p class="empty">No maintenance scheduled.</p>') + "</section>";
-
-    var camSection = LIVE.nestConnected && nestCameras().length
-      ? '<section class="card cam-section"><div class="cam-section-head"><h2>Cameras</h2><button class="btn secondary sm" type="button" data-go="security">Security &amp; Cameras</button></div>' + camerasLiveBlock() + "</section>"
-      : "";
-
-    var climateSection = LIVE.nestConnected && nestThermostats().length && on("climate")
-      ? '<div class="overview-climate">' + thermostatsBlock() + "</div>" : "";
-
-    return '<div class="overview">' + launchTilesRow() + camSection + statsHtml + climateSection +
-      '<div class="overview-bottom"><div class="overview-lists">' + maintCard + quick + "</div>" + truckCard() + "</div></div>";
-  };
-
-  VIEWS.security = function () {
+  VIEWS.home = function () {
     var cams = LIVE.nestConnected ? nestCameras() : [];
-    return header("Security & Cameras", "Live views appear only when a camera integration reports them.") +
-      (LIVE.nestConnected ? "" : '<div class="note">No cameras or alarm panel are linked. This page does not show simulated footage.</div>') +
-      '<div class="grid g3"><div class="card stat"><div class="label">Alarm</div><div class="value">Not linked</div></div>' +
-      '<div class="card stat"><div class="label">Cameras</div><div class="value">' + (LIVE.nestConnected ? cams.length : "0") + '</div></div>' +
-      '<div class="card stat"><div class="label">Openings</div><div class="value">Unknown</div></div></div>' +
-      '<section class="card mt"><h2>Camera views</h2>' + (LIVE.nestConnected ? camerasBlock() : nestNotice()) + "</section>" +
-      '<section class="card mt"><h2>Security events</h2><p class="empty">No security events recorded.</p></section>';
+    var camHtml = cams.length ? camerasLiveBlock() : "";
+    return '<div class="home-view">' + camHtml + launchTilesRow() +
+      '<div class="home-vitals">' + climateHomeCard() +
+      '<div class="home-side">' + weatherTiles() + truckCard() + "</div></div></div>";
   };
 
-  VIEWS.doors = function () {
-    var guests = load("guests", []), sched = load("lockschedules", []);
-    return header("Doors & Locks", "Unlocking always asks for confirmation, and success is reported only after a lock confirms it.") +
-      '<div class="note">No smart locks are linked. Guest access and schedules are stored here, and they are not sent to a lock until one is connected.</div>' +
-      '<div class="grid g2"><section class="card"><h2>Temporary guest access</h2><form data-form="guest" class="stack g12">' +
-      '<label class="field">Guest<input name="guest" required maxlength="60"></label>' +
-      '<label class="field">Starts<input name="start" type="datetime-local" required></label>' +
-      '<label class="field">Ends<input name="end" type="datetime-local" required></label>' +
-      '<button class="btn" type="submit">Save access window</button></form></section>' +
-      '<section class="card"><h2>Automatic lock schedule</h2><form data-form="schedule" class="stack g12">' +
-      '<label class="field">Label<input name="label" value="Night lock" maxlength="60" required></label>' +
-      '<label class="field">Time<input name="time" type="time" value="22:00" required></label>' +
-      '<button class="btn" type="submit">Save schedule</button></form></section>' +
-      '<section class="card"><h2>Guest access</h2>' + (guests.length ? '<div class="list">' + guests.map(function (g) {
-        return '<div class="row"><span class="grow">' + esc(g.guest) + '<div class="muted small">' + esc(g.start.replace("T", " ")) + " &rarr; " + esc(g.end.replace("T", " ")) + '</div></span><span class="right"><button class="btn secondary sm" data-del="guests" data-id="' + g.id + '">Delete</button></span></div>';
-      }).join("") + "</div>" : '<p class="empty">No guest windows saved.</p>') + "</section>" +
-      '<section class="card"><h2>Schedules</h2>' + (sched.length ? '<div class="list">' + sched.map(function (s) {
-        return '<div class="row"><span class="grow">' + esc(s.label) + '</span><span class="right">' + esc(s.time) + '<button class="btn secondary sm" data-del="lockschedules" data-id="' + s.id + '">Delete</button></span></div>';
-      }).join("") + "</div>" : '<p class="empty">No schedules saved.</p>') + "</section></div>";
-  };
-
-  var SCENES = [
-    ["Away", "Quiet the house when everyone leaves."], ["Dinner", "Warm light for the dining area."], ["Home", "Preferred lighting and comfort when someone is home."],
-    ["Movie", "Dim the main rooms for a film."], ["Night", "Path lighting only."], ["Sleep", "Low light and a settled house."], ["Vacation", "Away settings held for a longer absence."]
-  ];
-  VIEWS.lighting = function () {
-    var custom = load("scenes", []);
-    var card = function (name, desc, id) {
-      return '<div class="inner"><h3>' + esc(name) + '</h3><div class="state" class="mt0">' + esc(desc) + '</div><div class="chip-row"><button class="chip" type="button" data-scene="' + esc(name) + '">Apply scene</button>' +
-        (id ? '<button class="btn secondary sm" data-del="scenes" data-id="' + id + '">Delete</button>' : "") + "</div></div>";
-    };
-    return header("Lighting", "Scenes are saved for this home. Applying a scene does not claim a light changed unless a linked light confirms it.") +
-      '<div class="card"><div class="grid g3">' + SCENES.map(function (s) { return card(s[0], s[1]); }).join("") + custom.map(function (s) { return card(s.name, "Custom scene", s.id); }).join("") + "</div></div>" +
-      '<form class="card mt" data-form="scene" class="inline-form"><input name="name" placeholder="Custom scene" maxlength="40" required aria-label="Custom scene"><button class="btn auto" type="submit">Save scene</button></form>';
+  VIEWS.cameras = function () {
+    var cams = LIVE.nestConnected ? nestCameras() : [];
+    var body;
+    if (!LIVE.statusKnown) body = '<p class="empty">Checking Cameras\u2026</p>';
+    else if (!LIVE.nestConnected) body = '<section class="card quiet-connect"><div class="climate-kicker">Cameras</div>' + (apiConfigured() ? '<button class="btn sm" type="button" data-connect="nest">Connect Nest</button>' : "") + "</section>";
+    else if (!cams.length) body = '<p class="empty">No Cameras Reported.</p>';
+    else body = camerasLiveBlock();
+    return '<h1 class="page-title">Cameras</h1>' + body;
   };
 
   VIEWS.climate = function () {
     var th = LIVE.nestConnected ? nestThermostats() : [];
-    var t0 = th[0];
-    return header("Climate Control", "Temperature, humidity, and air quality appear only from a connected sensor or thermostat.") +
-      (LIVE.nestConnected ? "" : '<div class="note">No thermostat or environmental sensor is linked. Readings are left blank rather than estimated.</div>') +
-      '<div class="grid g3"><div class="card stat"><div class="label">Indoor temperature</div><div class="value">' + (t0 ? fmtF(t0.ambientTempF) : "&mdash;") + '</div></div>' +
-      '<div class="card stat"><div class="label">Humidity</div><div class="value">' + (t0 && t0.humidity != null ? esc(t0.humidity) + "%" : "&mdash;") + '</div></div>' +
-      '<div class="card stat"><div class="label">Air quality</div><div class="value">&mdash;</div></div></div>' +
-      '<div class="mt">' + thermostatsBlock() + "</div>";
-  };
-
-  function simpleList(key, placeholder) {
-    var items = load(key, []);
-    return (items.length ? '<div class="list">' + items.map(function (x) {
-      return '<div class="row"><span class="grow">' + esc(x.name) + '</span><span class="right"><button class="btn secondary sm" data-del="' + key + '" data-id="' + x.id + '">Delete</button></span></div>';
-    }).join("") + "</div>" : '<p class="empty">None added yet.</p>') +
-      '<form data-form="named" data-key="' + key + '" class="inline-form mv"><input name="name" placeholder="' + esc(placeholder) + '" maxlength="40" required aria-label="' + esc(placeholder) + '"><button class="btn auto" type="submit">Add</button></form>';
-  }
-
-  VIEWS.devices = function () {
-    return header("Appliances & Devices", "Manufacturer-independent inventory. Only capabilities reported by a linked device are shown.") +
-      '<div class="note">Device discovery lists only what a linked manufacturer account reports. Unlinked accounts stay empty.</div>' +
-      '<section class="card"><h2>Manufacturer integrations</h2>' + integrationCards() + "</section>" +
-      '<section class="card mt"><h2>Discovered devices</h2><p class="empty">Nothing has been discovered. Link Google Nest, Google Home, Ring, LG ThinQ, SmartThings, or myQ in Settings. A device appears here only after that account reports it.</p></section>' +
-      '<div class="grid g2 mt"><section class="card"><h2>Floors</h2>' + simpleList("floors", "Add floor") + '</section><section class="card"><h2>Rooms</h2>' + simpleList("rooms", "Add room") + "</section></div>";
-  };
-
-  VIEWS.energy = function () {
-    var e = bills().filter(function (b) { return /electric|gas|solar|water/i.test(b.category || ""); });
-    var year = String(new Date().getFullYear());
-    return header("Energy Management", "Energy costs come from the utility bills saved in Billing.") +
-      '<div class="note">No smart meter, solar inverter, or battery system is linked. Live usage is not shown.</div>' +
-      '<div class="grid g3"><div class="card stat"><div class="label">Utility bills this year</div><div class="value">' + money(sumIn(e, "due", year)) + '</div></div>' +
-      '<div class="card stat"><div class="label">Live usage</div><div class="value">&mdash;</div><div class="desc">No energy monitor is linked.</div></div>' +
-      '<div class="card stat"><div class="label">Solar production</div><div class="value">&mdash;</div><div class="desc">No solar system is linked.</div></div></div>' +
-      '<section class="card mt"><h2>Utility bills</h2>' + (e.length ? '<div class="list">' + e.map(function (b) {
-        return '<div class="row"><span class="grow">' + esc(b.provider || b.category) + '<div class="muted small">' + esc(b.category) + '</div></span><span class="right">' + money(b.amount) + " &middot; " + esc(b.due) + "</span></div>";
-      }).join("") + "</div>" : '<p class="empty">No utility bills saved yet.</p>') + "</section>";
-  };
-
-  VIEWS.cybertruck = function () {
-    return header("Tesla Cybertruck", "Shows only the vehicle and its battery percentage.") + truckCard("truck-section");
+    var body;
+    if (!LIVE.statusKnown) body = '<p class="empty">Checking Climate\u2026</p>';
+    else if (!LIVE.nestConnected) body = '<section class="card quiet-connect"><div class="climate-kicker">Hallway</div>' + (apiConfigured() ? '<button class="btn sm" type="button" data-connect="nest">Connect Nest</button>' : "") + "</section>";
+    else if (!th.length) body = '<p class="empty">No Thermostat Reported.</p>';
+    else body = '<div class="climate-page">' + th.map(function (d) { return '<section class="card climate-card">' + climateReadout(d) + thermostatCard(d, true) + "</section>"; }).join("") + "</div>";
+    return '<h1 class="page-title">Climate</h1>' + body;
   };
 
   /* ---------- Home utility bills (live from the private personal backend) ---------- */
-  // No bill data lives in this public site; everything is fetched from the authenticated backend.
-  var HB = { openHistory: {}, bills: [], loaded: false, loading: false, error: "", fetchedAt: null, property: "", editing: "", saving: false, editError: "" };
+  var HB = { openHistory: {}, bills: [], loaded: false, loading: false, error: "", fetchedAt: null, property: "", editing: "", saving: false, editError: "", open: "", filter: "all" };
 
   function hbEnsure() { if (!HB.loaded && !HB.loading && apiConfigured()) loadHomeBills(false); }
 
   async function loadHomeBills(manual) {
     if (!apiConfigured() || HB.loading) return;
     HB.loading = true;
-    if (manual && currentSection() === "bills") rerenderLive();
+    if (manual && currentSection() === "billing") rerenderLive();
     var r = await api("bills.list");
     HB.loading = false;
     if (r.ok && Array.isArray(r.bills)) {
@@ -478,7 +421,7 @@
       HB.error = r.error || "network";
       if (manual) toast(hbErrorText(HB.error));
     }
-    if (currentSection() === "bills") rerenderLive();
+    if (currentSection() === "billing") rerenderLive();
   }
 
   function hbErrorText(code) {
@@ -493,37 +436,76 @@
     if (!v) return "";
     var d = new Date(v);
     if (isNaN(d.getTime())) return "";
-    return d.toLocaleString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + " PT";
+    return d.toLocaleString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric" });
   }
 
   function hbSafeUrl(u) { u = String(u || ""); return /^https:\/\/[a-z0-9.-]+(\/|$)/i.test(u) ? u : ""; }
-
-  function hbStatusClass(st) { return st === "paid" ? " paid" : (st === "due" ? " due" : (st === "past_due" ? " overdue" : " linked")); }
+  function hbStatusClass(st) { return st === "paid" ? " paid" : (st === "due" ? " due" : (st === "past_due" ? " overdue" : "")); }
+  function isHoaBill(b) { return /hoa/i.test(String(b.category || "")) || /hoa/i.test(String(b.name || "")); }
+  function billGroup(b) {
+    var g = String(b.group || "").toLowerCase();
+    if (g === "home" || g === "car" || g === "other") return g;
+    var text = (String(b.category || "") + " " + String(b.name || "")).toLowerCase();
+    if (/\b(auto|car|vehicle|ev)\b/.test(text) || /insurance/.test(text) && /\b(auto|car|vehicle)\b/.test(text)) return "car";
+    if (isHoaBill(b) || /electric|water|gas|internet|utility|spectrum|sce|socal/.test(text)) return "home";
+    return "other";
+  }
+  function billDueAmount(b) {
+    var n = Number(b.balanceDue);
+    if (!isFinite(n) || n <= 0) return 0;
+    if (b.status === "paid") return 0;
+    return n;
+  }
+  function parseMoneyish(v) {
+    if (typeof v === "number" && isFinite(v)) return v;
+    var m = String(v || "").replace(/,/g, "").match(/-?\d+(?:\.\d+)?/);
+    return m ? Number(m[0]) : null;
+  }
+  function billMonthlyAmount(b) {
+    var monthly = parseMoneyish(b.monthlyAmount);
+    if (monthly !== null) return monthly;
+    var due = Number(b.balanceDue);
+    if (isFinite(due) && due > 0) return due;
+    var hist = Array.isArray(b.history) ? b.history : [];
+    for (var i = hist.length - 1; i >= 0; i--) {
+      var amt = hist[i] && parseMoneyish(hist[i].amount);
+      if (amt !== null) return Math.abs(amt);
+    }
+    var last = parseMoneyish(b.lastPayment);
+    if (last !== null) return Math.abs(last);
+    var display = parseMoneyish(b.balanceDisplay);
+    return display !== null ? Math.abs(display) : 0;
+  }
+  function billAmountLabel(b) {
+    if (b.balanceDue !== null && b.balanceDue !== undefined && !isNaN(Number(b.balanceDue))) return money(b.balanceDue);
+    var parsed = parseMoneyish(b.balanceDisplay);
+    return parsed !== null ? money(parsed) : (b.balanceDisplay || "\u2014");
+  }
 
   function hbEditForm(b) {
     var st = String(b.status || "");
-    var opts = [["paid", "Paid"], ["due", "Due"], ["past_due", "Past due"], ["portal_only", "Portal linked"]];
+    var opts = [["paid", "Paid"], ["due", "Due"], ["past_due", "Past Due"], ["portal_only", "Portal Linked"]];
     var ap = b.autoPay === true ? "on" : (b.autoPay === false ? "off" : "");
-    return '<form class="hb-edit" data-form="utility-bill" data-id="' + esc(b.id) + '"><div class="form-grid hb-form-grid">' +
-      '<label class="field">Balance due ($)<input name="balanceDue" type="number" min="0" step="0.01" inputmode="decimal" value="' + (b.balanceDue === null || b.balanceDue === undefined ? "" : esc(Number(b.balanceDue).toFixed(2))) + '" placeholder="Leave blank if unknown"></label>' +
+    return '<form class="hb-edit" data-form="utility-bill" data-id="' + esc(b.id) + '"><div class="form-grid">' +
+      '<label class="field">Balance Due ($)<input name="balanceDue" type="number" min="0" step="0.01" inputmode="decimal" value="' + (b.balanceDue === null || b.balanceDue === undefined ? "" : esc(Number(b.balanceDue).toFixed(2))) + '"></label>' +
       '<label class="field">Status<select name="status">' + opts.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === st ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") + "</select></label>" +
-      '<label class="field">Due date<input name="dueDate" maxlength="40" value="' + esc(b.dueDate || "") + '" placeholder="e.g. Jan 12, 2027"></label>' +
-      '<label class="field">Next bill date<input name="nextBillDate" maxlength="40" value="' + esc(b.nextBillDate || "") + '" placeholder="e.g. Jan 12, 2027"></label>' +
-      '<label class="field">AutoPay<select name="autoPay"><option value=""' + (ap === "" ? " selected" : "") + '>Unknown</option><option value="on"' + (ap === "on" ? " selected" : "") + '>On</option><option value="off"' + (ap === "off" ? " selected" : "") + ">Off</option></select></label>" +
-      '<label class="field">Last payment<input name="lastPayment" maxlength="80" value="' + esc(b.lastPayment || "") + '" placeholder="e.g. $50.00 on Jan 5, 2027"></label>' +
+      '<label class="field">Due Date<input name="dueDate" maxlength="40" value="' + esc(b.dueDate || "") + '"></label>' +
+      '<label class="field">Next Bill Date<input name="nextBillDate" maxlength="40" value="' + esc(b.nextBillDate || "") + '"></label>' +
+      '<label class="field">AutoPay<select name="autoPay"><option value=""' + (ap === "" ? " selected" : "") + '>\u2014</option><option value="on"' + (ap === "on" ? " selected" : "") + '>On</option><option value="off"' + (ap === "off" ? " selected" : "") + ">Off</option></select></label>" +
+      '<label class="field">Last Payment<input name="lastPayment" maxlength="80" value="' + esc(b.lastPayment || "") + '"></label>' +
       '</div><label class="field mt12">Note<textarea name="note" maxlength="200">' + esc(b.note || "") + "</textarea></label>" +
       (HB.editError ? '<p class="hb-error" role="alert">' + esc(HB.editError) + "</p>" : "") +
-      '<div class="hb-actions"><button class="btn sm" type="submit"' + (HB.saving ? " disabled" : "") + ">" + (HB.saving ? "Saving…" : "Save") + '</button>' +
+      '<div class="hb-actions mt12"><button class="btn sm" type="submit"' + (HB.saving ? " disabled" : "") + ">" + (HB.saving ? "Saving\u2026" : "Save") + '</button>' +
       '<button class="btn secondary sm" type="button" data-hb-cancel>Cancel</button></div></form>';
   }
 
   function hbHistory(b) {
     var h = Array.isArray(b.history) ? b.history.filter(function (e) { return e && typeof e === "object"; }) : [];
-    return '<details class="hb-history" data-hb-hist="' + esc(b.id) + '"' + (HB.openHistory[b.id] ? " open" : "") + '><summary>2026 Billing History' + (h.length ? ' <span class="hb-history-count">' + h.length + "</span>" : "") + "</summary>" +
-      (h.length ? '<ul class="hb-history-list">' + h.map(function (e) {
-        var amt = typeof e.amount === "number" ? money(e.amount) : String(e.amount || "");
-        return '<li><span class="hb-h-date">' + esc(e.date || "") + '</span><span class="hb-h-label">' + esc(e.label || "") + '</span><span class="hb-h-amt">' + esc(amt) + "</span></li>";
-      }).join("") + "</ul>" : '<p class="hb-history-empty">No 2026 history added yet.</p>') + "</details>";
+    if (!h.length) return "";
+    return '<div class="hb-breakdown"><div class="hb-bd-title">Payment History</div><ul class="hb-history-list">' + h.map(function (e) {
+      var amt = typeof e.amount === "number" ? money(e.amount) : String(e.amount || "");
+      return '<li><span class="hb-h-date">' + esc(e.date || "") + '</span><span class="hb-h-label">' + esc(e.label || "") + '</span><span class="hb-h-amt">' + esc(amt) + "</span></li>";
+    }).join("") + "</ul></div>";
   }
 
   function hbBreakdown(b) {
@@ -539,30 +521,31 @@
       }).join("") + "</ul></div>";
   }
 
-  function hbCard(b) {
+  function hbRow(b) {
     var url = hbSafeUrl(b.portalUrl);
-    var meta = [];
-    if (b.dueDate) meta.push(["Due date", b.dueDate]);
-    if (b.nextBillDate) meta.push(["Next bill", b.nextBillDate]);
-    if (b.autoPay === true || b.autoPay === false) meta.push(["AutoPay", b.autoPay ? "On" : "Off"]);
-    if (b.lastPayment) meta.push(["Last payment", b.lastPayment]);
+    var open = HB.open === b.id || HB.editing === b.id;
     var synced = hbSynced(b.syncedAt);
-    return '<section class="card hb-card" aria-label="' + esc(b.name || "Utility") + '">' +
-      '<div class="hb-head"><div class="hb-name"><h3>' + esc(b.name || "") + "</h3>" +
-      (b.accountLast4 ? '<div class="muted small">Account &bull;&bull;' + esc(b.accountLast4) + "</div>" : "") + "</div>" +
-      '<span class="hb-cat">' + esc(b.category || "") + "</span></div>" +
-      '<div class="hb-balance-row"><div class="hb-balance">' + esc(b.balanceDisplay || "—") + '</div>' +
-      '<span class="badge hb-status' + hbStatusClass(b.status) + '">' + esc(b.statusLabel || "") + "</span></div>" +
-      (meta.length ? '<dl class="hb-meta">' + meta.map(function (m) { return "<div><dt>" + esc(m[0]) + "</dt><dd>" + esc(m[1]) + "</dd></div>"; }).join("") + "</dl>" : "") +
-      (b.note ? '<p class="hb-note">' + esc(b.note) + "</p>" : "") +
-      (synced ? '<div class="hb-synced">Updated ' + esc(synced) + "</div>" : "") +
-      hbBreakdown(b) +
-      hbHistory(b) +
-      '<div class="hb-actions">' +
-      (url ? '<a class="btn sm hb-portal" href="' + esc(url) + '" target="_blank" rel="noopener">Open Portal</a>' : "") +
-      '<button class="btn secondary sm" type="button" data-hb-edit="' + esc(b.id) + '">Update</button></div>' +
-      (HB.editing === b.id ? hbEditForm(b) : "") +
-      "</section>";
+    var meta = [];
+    if (b.dueDate) meta.push(["Due Date", b.dueDate]);
+    if (b.nextBillDate) meta.push(["Next Bill", b.nextBillDate]);
+    if (b.autoPay === true || b.autoPay === false) meta.push(["AutoPay", b.autoPay ? "On" : "Off"]);
+    if (b.lastPayment) meta.push(["Last Payment", b.lastPayment]);
+    if (b.accountLast4) meta.push(["Account", "\u2022\u2022" + b.accountLast4]);
+    return '<article class="bill-row' + (open ? " open" : "") + '">' +
+      '<button class="bill-toggle" type="button" data-hb-toggle="' + esc(b.id) + '" aria-expanded="' + (open ? "true" : "false") + '">' +
+      '<span><div class="bill-name">' + esc(b.name || "Utility") + '</div><div class="bill-updated">' + (synced ? "Updated " + esc(synced) : esc(b.category || "")) + "</div></span>" +
+      '<span class="bill-amt">' + esc(billAmountLabel(b)) + "</span>" +
+      '<span class="badge' + hbStatusClass(b.status) + '">' + esc(b.statusLabel || "") + "</span></button>" +
+      (open ? '<div class="bill-body">' +
+        (meta.length ? '<dl class="hb-meta">' + meta.map(function (m) { return "<div><dt>" + esc(m[0]) + "</dt><dd>" + esc(m[1]) + "</dd></div>"; }).join("") + "</dl>" : "") +
+        (b.note ? '<p class="hb-note">' + esc(b.note) + "</p>" : "") +
+        hbBreakdown(b) + hbHistory(b) +
+        '<div class="hb-actions">' +
+        (url ? '<a class="btn sm hb-portal" href="' + esc(url) + '" target="_blank" rel="noopener">Open Portal</a>' : "") +
+        '<button class="btn secondary sm" type="button" data-hb-edit="' + esc(b.id) + '">Update</button></div>' +
+        (HB.editing === b.id ? hbEditForm(b) : "") +
+        "</div>" : "") +
+      "</article>";
   }
 
   async function hbSave(form, v) {
@@ -570,7 +553,7 @@
     var bal = v.balanceDue === "" || v.balanceDue === undefined ? null : Number(v.balanceDue);
     if (bal !== null && (!isFinite(bal) || bal < 0)) { HB.editError = "Enter a valid balance."; route(); return; }
     HB.saving = true; HB.editError = "";
-    var btn = form.querySelector('button[type="submit"]'); if (btn) { btn.disabled = true; btn.textContent = "Saving…"; }
+    var btn = form.querySelector('button[type="submit"]'); if (btn) { btn.disabled = true; btn.textContent = "Saving\u2026"; }
     var r = await api("bills.update", {
       id: id, balanceDue: bal, dueDate: v.dueDate || "", nextBillDate: v.nextBillDate || "",
       autoPay: v.autoPay === "on" ? true : (v.autoPay === "off" ? false : null),
@@ -586,8 +569,7 @@
     route();
   }
 
-
-  /* ---------- Subscriptions (live from the private personal backend) ---------- */
+  /* ---------- Subscriptions ---------- */
   var HS = { list: [], loaded: false, loading: false, error: "", open: "" };
 
   async function loadSubs() {
@@ -597,30 +579,35 @@
     HS.loading = false;
     if (r.ok && Array.isArray(r.subscriptions)) { HS.list = r.subscriptions; HS.loaded = true; HS.error = ""; }
     else HS.error = r.error || "network";
-    if (currentSection() === "bills") rerenderLive();
+    if (currentSection() === "billing") rerenderLive();
   }
 
-  function subsMoney(n) { return "$" + Number(n).toFixed(2); }
+  function subsMoney(n) { return money(n); }
+  function activeSubs() { return (HS.list || []).filter(function (x) { return x.status !== "cancelled"; }); }
+  function subsTotal() {
+    return activeSubs().filter(function (x) { return x.monthlyAmount !== null && x.monthlyAmount !== undefined && !isNaN(Number(x.monthlyAmount)); })
+      .reduce(function (a, x) { return a + Number(x.monthlyAmount); }, 0);
+  }
 
   function subRow(x) {
     var url = hbSafeUrl(x.manageUrl);
     var known = x.monthlyAmount !== null && x.monthlyAmount !== undefined && !isNaN(Number(x.monthlyAmount));
-    var initial = { netflix: "N", disney: "D+", youtube: "\u25B6", magictv: "M" }[x.id] || String(x.name || "?").charAt(0);
+    var initial = { netflix: "N", disney: "D+", youtube: "\u25B6", magictv: "M", amazon: "A", prime: "A" }[x.id] || String(x.name || "?").charAt(0);
     var open = HS.open === x.id;
     var cancelled = x.status === "cancelled";
     var details = [];
     if (x.plan) details.push(["Plan", x.plan]);
-    if (x.cycle) details.push(["Billing cycle", x.cycle]);
-    details.push(["Last charge", x.lastCharge || "Not found yet"]);
-    details.push(["Next charge", cancelled ? "None \u00b7 cancelled" : (x.nextCharge || "Unknown")]);
+    if (x.cycle) details.push(["Billing Cycle", x.cycle]);
+    details.push(["Last Charge", x.lastCharge || "\u2014"]);
+    details.push(["Next Charge", cancelled ? "None" : (x.nextCharge || "\u2014")]);
     if (cancelled) details.push(["Status", "Cancelled"]);
     if (x.cardLast4) details.push(["Card", "\u2022\u2022" + x.cardLast4]);
     if (x.note) details.push(["Note", x.note]);
     return '<div class="sub-item' + (open ? " open" : "") + (cancelled ? " cancelled" : "") + '">' +
       '<button class="sub-row" type="button" data-sub-toggle="' + esc(x.id) + '" aria-expanded="' + (open ? "true" : "false") + '">' +
       '<span class="sub-ico sub-' + esc(x.id) + '" aria-hidden="true">' + initial + "</span>" +
-      '<span class="sub-main"><span class="sub-name">' + esc(x.name || "") + (cancelled ? ' <span class="sub-badge-cancelled">Cancelled</span>' : "") + '</span><span class="sub-next">' + (cancelled ? esc(x.note || "Cancelled") : "Next charge: " + esc(x.nextCharge || "Unknown")) + "</span></span>" +
-      '<span class="sub-amt' + (known ? "" : " unknown") + '">' + esc(known ? subsMoney(x.monthlyAmount) : (x.amountDisplay || "Not found yet")) + (known ? '<small>/mo</small>' : "") + "</span>" +
+      '<span class="sub-main"><span class="sub-name">' + esc(x.name || "") + (cancelled ? ' <span class="sub-badge-cancelled">Cancelled</span>' : "") + '</span><span class="sub-next">' + (cancelled ? esc(x.note || "Cancelled") : "Next Charge: " + esc(x.nextCharge || "\u2014")) + "</span></span>" +
+      '<span class="sub-amt' + (known ? "" : " unknown") + '">' + esc(known ? subsMoney(x.monthlyAmount) : (x.amountDisplay || "\u2014")) + (known ? "<small>/mo</small>" : "") + "</span>" +
       '<span class="sub-chev" aria-hidden="true"></span></button>' +
       (open ? '<div class="sub-details"><dl class="hb-meta">' + details.map(function (d) { return "<div><dt>" + esc(d[0]) + "</dt><dd>" + esc(d[1]) + "</dd></div>"; }).join("") + "</dl>" +
         (url ? '<a class="btn sm sub-manage" href="' + esc(url) + '" target="_blank" rel="noopener">Manage ' + esc(x.name || "") + "</a>" : "") + "</div>" : "") +
@@ -629,29 +616,23 @@
 
   function subsSection() {
     var list = HS.list || [];
-    list = list.slice().sort(function (a, b) { return (a.status === "cancelled" ? 1 : 0) - (b.status === "cancelled" ? 1 : 0); });
-    var activeList = list.filter(function (x) { return x.status !== "cancelled"; });
-    var cancelledCount = list.length - activeList.length;
-    var known = activeList.filter(function (x) { return x.monthlyAmount !== null && x.monthlyAmount !== undefined && !isNaN(Number(x.monthlyAmount)); });
-    var total = known.reduce(function (a, x) { return a + Number(x.monthlyAmount); }, 0);
-    var missing = activeList.length - known.length;
+    var active = list.filter(function (x) { return x.status !== "cancelled"; });
+    var cancelled = list.filter(function (x) { return x.status === "cancelled"; });
     var body;
     if (!list.length) {
       var msg = HS.error === "unknown_action" ? "The backend has not been updated for subscriptions yet."
         : HS.error ? apiErrorText(HS.error)
-        : (HS.loading || !HS.loaded) ? "Loading subscriptions\u2026" : "No subscriptions were returned.";
+        : (HS.loading || !HS.loaded) ? "Loading Subscriptions\u2026" : "No Subscriptions Returned.";
       body = '<p class="empty">' + esc(msg) + "</p>";
     } else {
-      body = '<div class="sub-list">' + list.map(subRow).join("") + "</div>" +
-        '<div class="sub-total"><span>Monthly total' + (cancelledCount ? ' <small class="sub-total-note">active only</small>' : "") + '</span><strong>' + subsMoney(total) + "</strong></div>" +
-        (missing ? '<p class="sub-foot">' + missing + " subscription" + (missing === 1 ? "" : "s") + " with no price found yet " + (missing === 1 ? "is" : "are") + " not included in the total.</p>" : "") +
-        (cancelledCount ? '<p class="sub-foot">' + cancelledCount + " cancelled subscription" + (cancelledCount === 1 ? "" : "s") + " not included in the total.</p>" : "");
+      body = '<div class="sub-total-line"><span>Active Monthly Total</span><strong>' + subsMoney(subsTotal()) + "</strong></div>" +
+        (active.length ? '<div class="sub-list">' + active.map(subRow).join("") + "</div>" : "") +
+        (cancelled.length ? '<div class="sub-list cancelled-list">' + cancelled.map(subRow).join("") + "</div>" : "");
     }
-    return '<section class="card hb-card subs-card mt" aria-label="Subscriptions"><div class="hb-head"><div class="hb-name"><h3>Subscriptions</h3><div class="muted small">Streaming services \u00b7 tap one for details</div></div><span class="hb-cat">' + (list.length ? list.length + " services" : "Subscriptions") + "</span></div>" + body + "</section>";
+    return '<div class="section-label">Subscriptions</div>' + body;
   }
 
-
-  /* ---------- Home loan (live from the private personal backend) ---------- */
+  /* ---------- Home loan ---------- */
   var HL = { loan: null, loaded: false, loading: false, error: "", open: false };
 
   async function loadLoan() {
@@ -661,18 +642,33 @@
     HL.loading = false;
     if (r.ok && r.loan && typeof r.loan === "object") { HL.loan = r.loan; HL.loaded = true; HL.error = ""; }
     else HL.error = r.error || "network";
-    if (currentSection() === "bills") rerenderLive();
+    if (currentSection() === "billing") rerenderLive();
   }
 
-  function lm(n) { return (n === null || n === undefined || n === "" || isNaN(Number(n))) ? "\u2014" : money(Number(n)); }
+  function lm(n) { return moneyOrDash(n); }
+
+  function loanBar(pct) {
+    var w = Math.max(0, Math.min(100, Number(pct) || 0));
+    return '<div class="loan-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + w.toFixed(1) + '" aria-label="Principal Paid"><svg viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="0" width="' + w.toFixed(2) + '" height="8" rx="4" fill="#34c759"/></svg></div>';
+  }
+  function loanSplit(parts, sum) {
+    var x = 0;
+    var rects = parts.map(function (p) {
+      var w = (p[1] / sum) * 100;
+      var r = '<rect x="' + x.toFixed(2) + '" y="0" width="' + w.toFixed(2) + '" height="10" fill="' + (p[2] === "p" ? "#4f9d69" : p[2] === "i" ? "#8bc34a" : "#5ac8e0") + '"/>';
+      x += w;
+      return r;
+    }).join("");
+    return '<div class="loan-split" aria-hidden="true"><svg viewBox="0 0 100 10" preserveAspectRatio="none">' + rects + "</svg></div>";
+  }
 
   function loanSection() {
     var m = HL.loan;
     if (!m) {
       var msg = HL.error === "unknown_action" ? "The backend has not been updated for the home loan yet."
         : HL.error ? apiErrorText(HL.error)
-        : (HL.loading || !HL.loaded) ? "Loading home loan\u2026" : "No home loan was returned.";
-      return '<section class="card hb-card loan-card mt" aria-label="Home Loan"><div class="hb-head"><div class="hb-name"><h3>Home Loan</h3></div></div><p class="empty">' + esc(msg) + "</p></section>";
+        : (HL.loading || !HL.loaded) ? "Loading Home Loan\u2026" : "No Home Loan Returned.";
+      return '<section class="card wallet-card loan-card"><div class="wallet-kicker">Home Loan</div><p class="empty">' + esc(msg) + "</p></section>";
     }
     var orig = Number(m.originalLoan) || 0, bal = Number(m.principalBalance) || 0;
     var paidPct = orig > 0 ? Math.max(0, Math.min(100, (orig - bal) / orig * 100)) : 0;
@@ -683,357 +679,190 @@
     var details = "";
     if (HL.open) {
       var rows = [
-        ["Interest rate", m.interestRate], ["Loan term", m.loanTerm], ["Loan type", m.loanType],
-        ["Loan start date", m.startDate], ["Original loan amount", lm(m.originalLoan)],
-        ["Original payoff date", m.originalPayoff], ["Estimated new payoff date", m.estimatedPayoff],
-        ["Extra payments & savings", lm(m.extraPaymentsSavings)], ["Estimated months reduced", m.monthsReduced],
-        ["Escrow balance", lm(m.escrowBalance)], ["AutoPay", m.autoPayLabel], ["Next AutoPay draft", m.nextDraft],
-        ["Late fee", m.lateFeeNote], ["Customer service", m.customerService]
+        ["Interest Rate", m.interestRate], ["Loan Term", m.loanTerm], ["Loan Type", m.loanType],
+        ["Loan Start Date", m.startDate], ["Original Loan Amount", lm(m.originalLoan)],
+        ["Original Payoff Date", m.originalPayoff], ["Estimated New Payoff Date", m.estimatedPayoff],
+        ["Extra Payments And Savings", lm(m.extraPaymentsSavings)], ["Estimated Months Reduced", m.monthsReduced],
+        ["Escrow Balance", lm(m.escrowBalance)], ["AutoPay", m.autoPayLabel], ["Next AutoPay Draft", m.nextDraft],
+        ["Late Fee", m.lateFeeNote], ["Customer Service", m.customerService]
       ].filter(function (x) { return x[1]; });
       var y = m.ytd || {};
       var act = Array.isArray(m.activity) ? m.activity : [];
       details = '<div class="loan-details"><dl class="hb-meta loan-meta">' + rows.map(function (x) { return "<div><dt>" + esc(x[0]) + "</dt><dd>" + esc(x[1]) + "</dd></div>"; }).join("") + "</dl>" +
-        '<div class="hb-breakdown"><div class="hb-bd-title">' + esc(y.year || "") + ' Year-to-Date Paid</div><ul class="hb-bd-list">' +
+        '<div class="hb-breakdown"><div class="hb-bd-title">' + esc(y.year || "") + ' Year-To-Date Paid</div><ul class="hb-bd-list">' +
         [["Principal", y.principal], ["Interest", y.interest], ["Escrow", y.escrow], ["Total", y.total]].map(function (x) { return '<li><span class="hb-bd-label">' + x[0] + '</span><span class="hb-bd-right"><span class="hb-bd-amt">' + lm(x[1]) + "</span></span></li>"; }).join("") + "</ul></div>" +
         (act.length ? '<div class="hb-breakdown"><div class="hb-bd-title">Recent Activity</div><ul class="hb-bd-list">' + act.map(function (a) {
           return '<li><span class="hb-bd-label">' + esc(a.label || "") + '<span class="loan-act-date">' + esc(a.date || "") + (a.detail ? " \u00b7 " + esc(a.detail) : "") + '</span></span><span class="hb-bd-right"><span class="hb-bd-amt">' + lm(a.amount) + "</span></span></li>";
         }).join("") + "</ul></div>" : "") +
-        '<div class="loan-actions">' + (url ? '<a class="btn sm" href="' + esc(url) + '" target="_blank" rel="noopener">Manage at ' + esc(m.lender || "lender") + "</a>" : "") +
-        (m.customerService ? '<a class="btn secondary sm" href="tel:' + esc(String(m.customerService).replace(/[^0-9+]/g, "")) + '">Call ' + esc(m.customerService) + "</a>" : "") + "</div>" +
-        (m.statementDate ? '<div class="hb-synced">From ' + esc(m.product || m.lender || "") + " and the " + esc(m.statementDate) + " statement</div>" : "") +
-        "</div>";
+        '<div class="loan-actions">' + (url ? '<a class="btn sm" href="' + esc(url) + '" target="_blank" rel="noopener">Manage At ' + esc(m.lender || "Lender") + "</a>" : "") +
+        (m.customerService ? '<a class="btn secondary sm" href="tel:' + esc(String(m.customerService).replace(/[^0-9+]/g, "")) + '">Call Lender</a>' : "") + "</div></div>";
     }
-    return '<section class="card hb-card loan-card mt" aria-label="Home Loan">' +
+    var expanded = HL.open ? (
+      loanBar(paidPct) +
+      '<div class="loan-progress-labels"><span>' + paidPct.toFixed(1) + '% Paid</span><span>Original ' + lm(m.originalLoan) + "</span></div>" +
+      loanSplit(parts, sum) +
+      '<div class="loan-legend">' + parts.map(function (x) { return '<span><i class="loan-dot loan-' + x[2] + '"></i>' + x[0] + " <b>" + lm(x[1]) + "</b></span>"; }).join("") + "</div>"
+    ) : "";
+    return '<section class="card wallet-card loan-card" aria-label="Home Loan">' +
       '<button class="loan-toggle" type="button" data-loan-toggle aria-expanded="' + (HL.open ? "true" : "false") + '">' +
-      '<div class="hb-head"><div class="hb-name"><h3>Home Loan</h3><div class="muted small">' + esc(m.lender || "") + (m.product ? " \u00b7 " + esc(m.product) : "") + (m.loanLast4 ? " \u00b7 Loan \u2022\u2022" + esc(m.loanLast4) : "") + "</div></div>" +
-      '<span class="loan-head-right">' + (m.autoPay ? '<span class="badge hb-status paid">AutoPay On</span>' : "") + '<span class="sub-chev' + (HL.open ? " up" : "") + '" aria-hidden="true"></span></span></div>' +
-      '<div class="loan-balance-row"><div><div class="hb-balance">' + lm(m.principalBalance) + '</div><div class="muted small">Principal balance</div></div>' +
-      (m.payoffCountdown ? '<div class="loan-countdown"><div class="loan-cd-val">' + esc(m.payoffCountdown) + '</div><div class="muted small">Payoff countdown</div></div>' : "") + "</div>" +
-      '<div class="loan-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + paidPct.toFixed(1) + '" aria-label="Principal paid"><span style="width:' + paidPct.toFixed(1) + '%"></span></div>' +
-      '<div class="loan-progress-labels"><span>' + paidPct.toFixed(1) + '% paid</span><span>Original ' + lm(m.originalLoan) + "</span></div>" +
-      '<div class="loan-next"><div><div class="muted small">Next payment due</div><div class="loan-next-date">' + esc(m.nextPaymentDue || "Unknown") + '</div></div><div class="loan-next-amt">' + lm(m.nextPaymentAmount) + "</div></div>" +
-      '<div class="loan-split" aria-hidden="true">' + parts.map(function (x) { return '<span class="loan-seg loan-' + x[2] + '" style="width:' + (x[1] / sum * 100).toFixed(2) + '%"></span>'; }).join("") + "</div>" +
-      '<div class="loan-legend">' + parts.map(function (x) { return '<span><i class="loan-dot loan-' + x[2] + '"></i>' + x[0] + " <b>" + lm(x[1]) + "</b></span>"; }).join("") + "</div>" +
+      '<div class="loan-head"><div><div class="wallet-kicker">Home Loan</div><div class="muted small">' + esc(m.lender || "") + (m.product ? " \u00b7 " + esc(m.product) : "") + "</div></div>" +
+      '<span class="loan-head-right">' + (m.autoPay ? '<span class="badge paid">AutoPay On</span>' : "") + '<span class="sub-chev' + (HL.open ? " up" : "") + '" aria-hidden="true"></span></span></div>' +
+      '<div class="loan-balance-row"><div><div class="wallet-value">' + lm(m.principalBalance) + '</div><div class="wallet-sub">Principal Balance</div></div>' +
+      '<div class="loan-countdown"><div class="loan-cd-val">' + lm(m.nextPaymentAmount) + '</div><div class="muted small">Next Payment \u00b7 ' + esc(m.nextPaymentDue || "\u2014") + "</div></div></div>" +
+      expanded +
       "</button>" + details + "</section>";
   }
 
-  VIEWS.bills = function () {
-    var list = HB.bills || [];
-    var verified = list.filter(function (b) { return b.balanceDue !== null && b.balanceDue !== undefined && !isNaN(Number(b.balanceDue)); });
-    var total = verified.reduce(function (a, b) { return a + Number(b.balanceDue); }, 0);
-    var dueCount = list.filter(function (b) { return b.status === "due" || b.status === "past_due"; }).length;
-    var head = header("Billing", (HB.property ? HB.property + " · " : "") + "Utility bills load live from your private backend.") +
-      '<div class="hb-toolbar"><button class="btn secondary sm" type="button" data-hb-refresh' + (HB.loading ? " disabled" : "") + ">" + (HB.loading ? "Refreshing…" : "Refresh") + "</button>" +
-      (HB.fetchedAt ? '<span class="muted small">Last checked ' + esc(HB.fetchedAt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })) + " PT</span>" : "") + "</div>";
-    if (!list.length) {
+  function billsInGroup(group) {
+    return (HB.bills || []).filter(function (b) { return billGroup(b) === group; });
+  }
+  function groupDue(list) { return list.reduce(function (a, b) { return a + billDueAmount(b); }, 0); }
+  function groupMonthly(list) { return list.reduce(function (a, b) { return a + billMonthlyAmount(b); }, 0); }
+
+  function billSection(title, list) {
+    if (!list.length) return '<div class="section-label">' + esc(title) + '</div><p class="empty">No Bills In This Category.</p>';
+    return '<div class="section-label">' + esc(title) + '</div><div class="bill-stack">' + list.map(hbRow).join("") + "</div>";
+  }
+
+  VIEWS.billing = function () {
+    var filter = HB.filter || "all";
+    var home = billsInGroup("home");
+    var car = billsInGroup("car");
+    var other = billsInGroup("other");
+    var scoped = filter === "home" ? home : filter === "car" ? car : filter === "other" ? other : (HB.bills || []);
+    var loanMonthly = Number(HL.loan && HL.loan.nextPaymentAmount) || 0;
+    var dueNow = filter === "subscriptions" ? 0 : groupDue(scoped);
+    var monthly = 0;
+    if (filter === "subscriptions") monthly = subsTotal();
+    else if (filter === "home") monthly = groupMonthly(home) + loanMonthly;
+    else if (filter === "car") monthly = groupMonthly(car);
+    else if (filter === "other") monthly = groupMonthly(other);
+    else monthly = groupMonthly(HB.bills || []) + loanMonthly + subsTotal();
+    var filters = [["all", "All"], ["home", "Home Expenses"], ["car", "Car Expenses"], ["subscriptions", "Subscriptions"], ["other", "Other Expenses"]];
+    var bar = '<div class="bill-filters" role="tablist" aria-label="Billing Categories">' + filters.map(function (f) {
+      return '<button class="bill-filter' + (filter === f[0] ? " active" : "") + '" type="button" role="tab" aria-selected="' + (filter === f[0] ? "true" : "false") + '" data-bill-filter="' + f[0] + '">' + f[1] + "</button>";
+    }).join("") + "</div>";
+    var summary = '<div class="bill-summary">' +
+      '<section class="card wallet-card"><div class="wallet-kicker">Due Now</div><div class="wallet-value">' + money(dueNow) + "</div></section>" +
+      '<section class="card wallet-card"><div class="wallet-kicker">Monthly Total</div><div class="wallet-value">' + money(monthly) + "</div></section>" +
+      "</div>";
+    var body = "";
+    if (!HB.bills.length && filter !== "subscriptions") {
       var msg = !apiConfigured() ? "The live backend is not deployed yet."
         : HB.error ? hbErrorText(HB.error)
-        : (HB.loading || !HB.loaded) ? "Loading utility bills…" : "No utility bills were returned.";
-      return head + '<section class="card"><p class="empty">' + esc(msg) + "</p></section>" + loanSection() + subsSection();
+        : (HB.loading || !HB.loaded) ? "Loading Bills\u2026" : "";
+      if (msg && filter === "all") body += '<p class="empty">' + esc(msg) + "</p>";
     }
-    return head +
-      (HB.error ? '<div class="note">' + esc(hbErrorText(HB.error)) + " Showing the last loaded bills.</div>" : "") +
-      '<div class="grid g2 hb-summary">' +
-      '<div class="card stat"><div class="label">Total currently due</div><div class="value">' + money(total) + '</div><div class="desc">Across ' + verified.length + " verified bill" + (verified.length === 1 ? "" : "s") + (dueCount ? " · " + dueCount + " due" : "") + "</div></div>" +
-      '<div class="card stat"><div class="label">Linked utilities</div><div class="value">' + list.length + '</div><div class="desc">' + list.map(function (b) { return esc(b.category || ""); }).join(" · ") + "</div></div></div>" +
-      '<div class="grid g2 hb-grid mt">' + list.map(hbCard).join("") + "</div>" +
-      loanSection() +
-      subsSection();
+    if (filter === "all" || filter === "home") {
+      body += '<div class="section-label">Home Expenses</div>' + loanSection() +
+        (home.length ? '<div class="bill-stack mt">' + home.map(hbRow).join("") + "</div>" : "");
+    }
+    if (filter === "all" || filter === "car") body += billSection("Car Expenses", car);
+    if (filter === "all" || filter === "subscriptions") body += subsSection();
+    if (filter === "all" || filter === "other") body += billSection("Other Expenses", other);
+    return '<h1 class="page-title">Billing</h1>' + bar + summary + body;
   };
 
-  var EXP_CATS = ["Repairs", "Improvements", "Appliances", "Furniture", "Cleaning", "Landscaping", "Household", "Other"];
-  VIEWS.expenses = function () {
-    var e = expenses();
-    var ym = todayISO().slice(0, 7), y = String(new Date().getFullYear());
-    var rows = e.slice().sort(function (a, c) { return String(c.date).localeCompare(String(a.date)); });
-    return header("Home Expenses", "Repairs, improvements, and household purchases, with receipts.") +
-      '<div class="grid g2"><div class="card stat"><div class="label">This month</div><div class="value">' + money(sumIn(e, "date", ym)) + '</div></div>' +
-      '<div class="card stat"><div class="label">This year</div><div class="value">' + money(sumIn(e, "date", y)) + "</div></div></div>" +
-      '<section class="card mt"><h2>Add expense</h2><form data-form="expense"><div class="form-grid">' +
-      '<label class="field">Category<select name="category">' + EXP_CATS.map(function (c) { return "<option>" + c + "</option>"; }).join("") + "</select></label>" +
-      '<label class="field">Vendor<input name="vendor" maxlength="60"></label>' +
-      '<label class="field">Description<input name="description" maxlength="120"></label>' +
-      '<label class="field">Amount<input name="amount" type="number" min="0" step="0.01" required></label>' +
-      '<label class="field">Date<input name="date" type="date" value="' + todayISO() + '" required></label>' +
-      '<label class="field">Receipt<input name="file" type="file" accept="application/pdf,image/*"></label>' +
-      '</div><div class="form-actions"><button class="btn" type="submit">Save expense</button></div></form></section>' +
-      '<section class="card mt">' + (rows.length ? '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Category</th><th>Vendor</th><th>Description</th><th>Amount</th><th>Receipt</th><th></th></tr></thead><tbody>' +
-        rows.map(function (x) {
-          return "<tr><td>" + esc(x.date) + "</td><td>" + esc(x.category) + "</td><td>" + esc(x.vendor) + "</td><td>" + esc(x.description) + "</td><td>" + money(x.amount) + "</td><td>" +
-            (x.file ? '<button class="btn secondary sm" data-file="expenses" data-id="' + x.id + '">View</button>' : '<span class="muted">&mdash;</span>') + '</td><td><button class="btn secondary sm" data-del="expenses" data-id="' + x.id + '">Delete</button></td></tr>';
-        }).join("") + "</tbody></table></div>" : '<p class="empty">No expenses saved yet.</p>') + "</section>";
-  };
-
-  var MAINT_CATS = ["HVAC filters", "Plumbing", "Electrical", "Roof", "Appliances", "Pest control", "Yard", "Safety", "Other"];
-  VIEWS.maintenance = function () {
-    var m = maint(), warr = load("warranties", []);
-    var rows = m.slice().sort(function (a, c) { return String(a.due).localeCompare(String(c.due)); });
-    return header("Maintenance", "Recurring reminders, service records, and warranties.") +
-      '<div class="grid g2"><section class="card"><h2>Add reminder</h2><form data-form="maint" class="stack g12">' +
-      '<label class="field">Title<input name="title" maxlength="80" required></label>' +
-      '<label class="field">Category<select name="category">' + MAINT_CATS.map(function (c) { return "<option>" + c + "</option>"; }).join("") + "</select></label>" +
-      '<label class="field">Repeat every (days)<input name="repeat" type="number" min="0" step="1" value="90"></label>' +
-      '<label class="field">Next due<input name="due" type="date" value="' + todayISO() + '" required></label>' +
-      '<button class="btn" type="submit">Save reminder</button></form></section>' +
-      '<section class="card"><h2>Warranties</h2><form data-form="warranty" class="stack g12">' +
-      '<label class="field">Item<input name="item" maxlength="80" required></label>' +
-      '<label class="field">Expires<input name="expires" type="date"></label>' +
-      (warr.length ? '<div class="list">' + warr.map(function (w) {
-        return '<div class="row"><span class="grow">' + esc(w.item) + '</span><span class="right">' + esc(w.expires || "") + '<button class="btn secondary sm" data-del="warranties" data-id="' + w.id + '">Delete</button></span></div>';
-      }).join("") + "</div>" : "") +
-      '<button class="btn" type="submit">Save warranty</button></form></section></div>' +
-      '<section class="card mt"><h2>Schedule</h2>' + (rows.length ? '<div class="list">' + rows.map(function (x) {
-        return '<div class="row"><span class="grow">' + esc(x.title) + ' &middot; ' + esc(x.category) + (x.repeat ? '<div class="muted small">Repeats every ' + esc(x.repeat) + " days</div>" : "") + (x.log && x.log.length ? '<div class="muted small">Last service: ' + esc(x.log[x.log.length - 1]) + "</div>" : "") +
-          '</span><span class="right">' + esc(x.due) + '<button class="btn secondary sm" data-service="' + x.id + '">Log service</button><button class="btn secondary sm" data-del="maintenance" data-id="' + x.id + '">Delete</button></span></div>';
-      }).join("") + "</div>" : '<p class="empty">No maintenance reminders yet.</p>') + "</section>";
-  };
-
-  var chat = [];
-  function assistantAnswer(q) {
-    var s = q.toLowerCase();
-    var lines = [];
-    if (/bill|due|utilit/.test(s)) {
-      var open = bills().filter(function (b) { return !b.paid; }).sort(function (a, c) { return String(a.due).localeCompare(String(c.due)); });
-      lines.push(open.length ? open.map(function (b) { return (b.provider || b.category) + " (" + b.category + ") " + money(b.amount) + " due " + b.due + (isOverdue(b) ? " (overdue)" : ""); }).join("\n") : "No unpaid bills are saved.");
-    }
-    if (/expense|spend|spent/.test(s)) {
-      var e = expenses();
-      lines.push(e.length ? "Saved home expenses this year: " + money(sumIn(e, "date", String(new Date().getFullYear()))) + " across " + e.length + " entries." : "No home expenses are saved.");
-    }
-    if (/maint|filter|service|warrant/.test(s)) {
-      var m = maint().sort(function (a, c) { return String(a.due).localeCompare(String(c.due)); });
-      lines.push(m.length ? m.map(function (x) { return x.title + " (" + x.category + ") due " + x.due; }).join("\n") : "No maintenance reminders are saved.");
-    }
-    if (/door|lock|garage/.test(s)) lines.push("No smart locks are linked, and myQ is not linked, so door and garage state is unknown. I can't confirm any lock or door action.");
-    if (/light/.test(s)) lines.push("No lights are linked, so I can't confirm any lighting change.");
-    if (/camera|security|alarm/.test(s)) lines.push("Ring and Google Nest are not linked, so no camera feed or alarm state is available.");
-    if (/battery|cybertruck|tesla|truck/.test(s)) lines.push("Tesla Fleet API is not linked, so the Cybertruck battery percentage is blank until a real reading arrives.");
-    if (/climate|temperature|thermostat/.test(s)) lines.push("No thermostat is linked, so there is no temperature reading.");
-    if (!lines.length) lines.push("I can answer from this home's saved records: bills, expenses, and maintenance. Device actions are never reported as done unless an integration confirms them.");
-    return lines.join("\n");
+  function deviceKindLabel(d) {
+    if (d.kind === "thermostat") return "Thermostat";
+    if (d.type === "DOORBELL") return "Doorbell";
+    if (d.type === "DISPLAY") return "Display";
+    return "Camera";
   }
-  VIEWS.assistant = function () {
-    return header("AI Home Assistant", "Answers come from this home's records. Device actions are never reported as done unless an integration confirms them.") +
-      '<section class="card"><div class="chat" id="chat">' + (chat.length ? chat.map(function (c) { return '<div class="msg ' + c.who + '">' + esc(c.text).replace(/\n/g, "<br>") + "</div>"; }).join("") : '<p class="empty">Ask about bills, expenses, maintenance, or device status.</p>') +
-      '</div><form class="ask" data-form="ask"><label><input name="q" placeholder="What bills are due next week?" maxlength="300" required aria-label="Ask" autocomplete="off"></label><button class="btn auto" type="submit">Send</button></form></section>';
-  };
 
-  var WIDGETS = [["security", "security"], ["doors", "doors"], ["lighting", "lighting"], ["climate", "climate"], ["devices", "devices"], ["bills", "bills"], ["maintenance", "maintenance"], ["connectivity", "connectivity"], ["automations", "automations"], ["notifications", "notifications"]];
   VIEWS.settings = function () {
-    var theme = load("theme", "light");
-    var widgets = load("widgets", {});
-    var hidden = navHidden();
-    var routines = load("routines", []);
-    var people = load("people", []);
-    var notes = load("notifications", []);
-    var activity = load("activity", []);
-    var opt = function (v, label) { return '<option value="' + v + '"' + (theme === v ? " selected" : "") + ">" + label + "</option>"; };
-    return header("Settings", "Appearance, navigation, rooms, routines, permissions, and integration status.") +
-      '<div class="grid g2"><section class="card"><h2>Appearance</h2><div class="stack g12">' +
-      '<label class="field">Theme<select id="theme-select">' + opt("light", "Light") + opt("dark", "Dark") + opt("system", "System") + "</select></label>" +
-      '<label class="field">Home name<input id="home-name" maxlength="40" value="' + esc(load("homename", "Home")) + '"></label>' +
-      '<label class="check"><input type="checkbox" id="remember"' + (load("remember", true) ? " checked" : "") + "> Keep me signed in on this browser</label>" +
-      '</div></section>' +
-      '<section class="card"><h2>Overview widgets</h2>' + WIDGETS.map(function (w) {
-        return '<label class="check"><input type="checkbox" data-widget="' + w[0] + '"' + (widgets[w[0]] !== false ? " checked" : "") + "> " + w[1] + "</label>";
-      }).join("") + "</section></div>" +
-      '<section class="card mt"><h2>Sidebar</h2><p class="muted small" class="mb8">Reorder sections or hide the ones you don\'t use.</p><div class="list">' + navOrder().map(function (id, i, arr) {
-        var s = sectionById(id);
-        return '<div class="row"><label class="check grow"><input type="checkbox" data-navshow="' + id + '"' + (hidden.indexOf(id) < 0 ? " checked" : "") + (id === "settings" || id === "overview" ? " disabled" : "") + "> " + esc(s.label) + '</label><span class="right"><button class="btn secondary sm" data-move="' + id + '" data-dir="-1"' + (i === 0 ? " disabled" : "") + ' aria-label="Move up">&uarr;</button><button class="btn secondary sm" data-move="' + id + '" data-dir="1"' + (i === arr.length - 1 ? " disabled" : "") + ' aria-label="Move down">&darr;</button></span></div>';
-      }).join("") + '</div><button class="btn secondary auto mt" type="button" id="nav-reset">Reset sidebar</button></section>' +
-      '<section class="card mt"><h2>Integrations</h2>' + integrationCards() +
-      integrationRow("nest", "Google Nest", "Thermostats, cameras, and doorbells from your personal Nest account.", LIVE.nestConnected) +
-      integrationRow("tesla", "Tesla", "Cybertruck battery percentage only.", LIVE.teslaConnected) + "</section>" +
-      '<section class="card mt"><h2>Automations &amp; routines</h2><div class="list">' + (routines.length ? routines.map(function (r) {
-        return '<div class="row"><span class="grow">' + esc(r.name) + '</span><span class="right"><button class="chip" data-routine="' + r.id + '">' + (r.on ? "On" : "Off") + '</button><button class="btn secondary sm" data-del="routines" data-id="' + r.id + '">Delete</button></span></div>';
-      }).join("") : '<p class="empty">No routines yet.</p>') + '</div><form data-form="routine" class="inline-form mt"><input name="name" placeholder="Custom routine" maxlength="60" required aria-label="Custom routine"><button class="btn auto" type="submit">Add routine</button></form></section>' +
-      '<section class="card mt"><h2>People &amp; permissions</h2><p class="muted small">Stored on this browser only.</p>' +
-      (people.length ? '<div class="list">' + people.map(function (p) { return '<div class="row"><span class="grow">' + esc(p.name) + '<div class="muted small">' + esc(p.role) + '</div></span><span class="right"><button class="btn secondary sm" data-del="people" data-id="' + p.id + '">Delete</button></span></div>'; }).join("") + "</div>" : "") +
-      '<form data-form="person" class="form-grid" class="mt12 person-grid"><label class="field">Name<input name="name" maxlength="60" required></label>' +
-      '<label class="field">Role<select name="role"><option>Family member</option><option>Guest</option><option>Service provider</option></select></label><button class="btn auto" type="submit">Add person</button></form></section>' +
-      '<section class="card mt"><h2>Notifications</h2>' + (notes.length ? '<div class="list">' + notes.map(function (n) {
-        return '<div class="row"><span class="grow">' + esc(n.text) + '</span><span class="right">' + (n.read ? '<span class="badge">Read</span>' : '<button class="btn secondary sm" data-read="' + n.id + '">Mark all read</button>') + "</span></div>";
-      }).join("") + "</div>" : '<p class="empty">No notifications.</p>') + "</section>" +
-      '<section class="card mt"><h2>Activity</h2>' + (activity.length ? '<div class="list">' + activity.slice(-12).reverse().map(function (a) {
-        return '<div class="row"><span class="grow">' + esc(a.what) + '</span><span class="right muted">' + esc(a.detail || "") + "</span></div>";
-      }).join("") + "</div>" : '<p class="empty">No activity yet.</p>') + "</section>" +
-      '<section class="card mt"><h2>Account</h2><p class="muted small" class="mb12">Signed in with Google. Your saved bills, expenses, and maintenance stay in this browser.</p><button class="btn danger auto" type="button" id="signout">Sign Out</button></section>';
-  };
+    var devices = [];
+    (LIVE.devices || []).forEach(function (d) {
+      devices.push({ name: deviceTitle(d), kind: deviceKindLabel(d), on: d.online !== false });
+    });
+    if (LIVE.teslaConnected) devices.push({ name: "Cybertruck", kind: "Vehicle", on: true });
+    var deviceHtml = devices.length ? '<div class="list">' + devices.map(function (d) {
+      return '<div class="row"><span class="device-ico">' + (d.kind === "Vehicle" ? ICONS.home : d.kind === "Thermostat" ? ICONS.climate : ICONS.cameras) + '</span><span class="grow">' + esc(d.name) + '<div class="muted small">' + esc(d.kind) + '</div></span><span class="right"><span class="status-dot' + (d.on ? " on" : "") + '"></span></span></div>';
+    }).join("") + "</div>" : '<p class="empty">' + (LIVE.statusKnown ? "No Devices Reported." : "Checking Devices\u2026") + "</p>";
 
-  function logActivity(what, detail) {
-    var a = load("activity", []);
-    a.push({ what: what, detail: detail || "", at: Date.now() });
-    save("activity", a.slice(-50));
-  }
+    function integ(name, connected, extra) {
+      return '<div class="integ-row"><span class="status-dot' + (connected ? " on" : "") + '"></span><span class="grow">' + esc(name) + '</span><span class="right muted small">' + (connected ? "Connected" : "Not Linked") + (extra || "") + "</span></div>";
+    }
+    var nestExtra = "";
+    if (apiConfigured() && LIVE.statusKnown) {
+      nestExtra = LIVE.nestConnected
+        ? ' <button class="btn secondary sm" type="button" data-disconnect="nest">Disconnect</button>'
+        : ' <button class="btn sm" type="button" data-connect="nest">Connect</button>';
+    }
+    var teslaExtra = "";
+    if (apiConfigured() && LIVE.statusKnown) {
+      teslaExtra = LIVE.teslaConnected
+        ? ' <button class="btn secondary sm" type="button" data-disconnect="tesla">Disconnect</button>'
+        : ' <button class="btn sm" type="button" data-connect="tesla">Connect</button>';
+    }
+
+    return '<h1 class="page-title">Settings</h1><div class="settings-grid">' +
+      '<section class="card"><h2>Connected Devices</h2>' + deviceHtml + "</section>" +
+      '<section class="card"><h2>Integrations</h2>' +
+      integ("Google Nest", LIVE.nestConnected, nestExtra) +
+      integ("Tesla", LIVE.teslaConnected, teslaExtra) +
+      integ("Sifely", true) +
+      integ("myQ", true) +
+      integ("Ring", false) +
+      integ("LG ThinQ", false) +
+      integ("Samsung SmartThings", false) +
+      integ("Google Home Hubs", false) +
+      "</section>" +
+      '<section class="card"><h2>Theme</h2><div id="theme-seg-settings" class="theme-seg" role="group" aria-label="Theme"></div>' +
+      '<label class="check mt12"><input type="checkbox" id="remember"' + (load("remember", true) ? " checked" : "") + "> Keep Me Signed In</label></section>" +
+      '<section class="card"><h2>Account</h2><button class="btn danger auto" type="button" id="signout">Sign Out</button></section>' +
+      "</div>";
+  };
 
   function route() {
     if ($("#app").hidden) return;
     applyTheme();
     var id = currentSection();
     renderNav();
-    renderPills();
     $("#view").innerHTML = VIEWS[id]();
-    document.title = id === "overview" ? "HOME APP" : sectionById(id).label + " · HOME APP";
-    closeDrawer();
+    document.title = id === "home" ? "Home" : sectionById(id).label + " \u00b7 Home";
     window.scrollTo(0, 0);
     camSyncAfterRender();
-    if (id === "bills") { hbEnsure(); if (!HS.loaded && !HS.loading) loadSubs(); if (!HL.loaded && !HL.loading) loadLoan(); }
+    if (id === "billing") { hbEnsure(); if (!HS.loaded && !HS.loading) loadSubs(); if (!HL.loaded && !HL.loading) loadLoan(); }
+    if (id === "settings") renderThemeControls();
   }
 
-  /* ---------- File attachments (stored locally as data URLs) ---------- */
-  function readAttachment(input) {
-    return new Promise(function (resolve) {
-      var f = input && input.files && input.files[0];
-      if (!f) return resolve(null);
-      if (f.size > 1500000) { toast("File is too large to keep in this browser (max 1.5 MB)."); return resolve(null); }
-      var r = new FileReader();
-      r.onload = function () { resolve({ name: f.name, type: f.type, data: String(r.result) }); };
-      r.onerror = function () { resolve(null); };
-      r.readAsDataURL(f);
-    });
-  }
-
-  /* ---------- Events ---------- */
   function fd(form) { var o = {}; new FormData(form).forEach(function (v, k) { if (typeof v === "string") o[k] = v.trim(); }); return o; }
-  function push(key, item) { var a = load(key, []); a.push(item); save(key, a); }
 
   document.addEventListener("submit", async function (ev) {
     var form = ev.target.closest("form[data-form]");
     if (!form) return;
     ev.preventDefault();
-    var kind = form.getAttribute("data-form");
-    var v = fd(form);
-    if (kind === "bill") {
-      var fb = await readAttachment(form.elements.file);
-      push("bills", { id: uid(), category: v.category, provider: v.provider, nickname: v.nickname, amount: Number(v.amount) || 0, due: v.due, notes: v.notes, file: fb, paid: false });
-      logActivity("bill.created", v.provider); toast("Bill saved.");
-    } else if (kind === "expense") {
-      var fe = await readAttachment(form.elements.file);
-      push("expenses", { id: uid(), category: v.category, vendor: v.vendor, description: v.description, amount: Number(v.amount) || 0, date: v.date, file: fe });
-      logActivity("expense.created", v.vendor || v.category); toast("Expense saved.");
-    } else if (kind === "maint") {
-      push("maintenance", { id: uid(), title: v.title, category: v.category, repeat: Number(v.repeat) || 0, due: v.due, log: [] });
-      logActivity("maintenance.created", v.title); toast("Reminder saved.");
-    } else if (kind === "warranty") {
-      push("warranties", { id: uid(), item: v.item, expires: v.expires }); toast("Warranty saved.");
-    } else if (kind === "guest") {
-      push("guests", { id: uid(), guest: v.guest, start: v.start, end: v.end }); toast("Access window saved.");
-    } else if (kind === "schedule") {
-      push("lockschedules", { id: uid(), label: v.label, time: v.time }); toast("Schedule saved.");
-    } else if (kind === "scene") {
-      push("scenes", { id: uid(), name: v.name }); toast("Scene saved.");
-    } else if (kind === "named") {
-      push(form.getAttribute("data-key"), { id: uid(), name: v.name });
-    } else if (kind === "routine") {
-      push("routines", { id: uid(), name: v.name, on: false });
-    } else if (kind === "person") {
-      push("people", { id: uid(), name: v.name, role: v.role });
-    } else if (kind === "utility-bill") {
-      await hbSave(form, v);
-      return;
-    } else if (kind === "ask") {
-      chat.push({ who: "user", text: v.q });
-      chat.push({ who: "bot", text: assistantAnswer(v.q) });
-    }
-    route();
-    if (kind === "ask") { var c = $("#chat"); if (c) c.scrollTop = c.scrollHeight; var q = $('input[name="q"]'); if (q) q.focus(); }
+    if (form.getAttribute("data-form") === "utility-bill") await hbSave(form, fd(form));
   });
-
-  document.addEventListener("toggle", function (ev) {
-    var d = ev.target;
-    if (d && d.matches && d.matches("details.hb-history[data-hb-hist]")) HB.openHistory[d.getAttribute("data-hb-hist")] = d.open;
-  }, true);
 
   document.addEventListener("change", function (ev) {
     var t = ev.target;
-    if (t.id === "theme-select") { save("theme", t.value); applyTheme(); }
-    else if (t.id === "home-name") { save("homename", t.value.trim() || "Home"); }
-    else if (t.id === "remember") { save("remember", t.checked); if (!t.checked) { try { localStorage.removeItem(SESSION_KEY); } catch (e) {} } }
-    else if (t.hasAttribute("data-widget")) { var w = load("widgets", {}); w[t.getAttribute("data-widget")] = t.checked; save("widgets", w); }
-    else if (t.hasAttribute("data-navshow")) {
-      var id = t.getAttribute("data-navshow"), h = navHidden().filter(function (x) { return x !== id; });
-      if (!t.checked) h.push(id);
-      save("nav.hidden", h); renderNav();
-    }
+    if (t.id === "remember") { save("remember", t.checked); if (!t.checked) { try { localStorage.removeItem(SESSION_KEY); } catch (e) {} } }
   });
 
   document.addEventListener("click", function (ev) {
     var t = ev.target.closest("button, a, [data-go]");
     if (!t) return;
-    if (t.hasAttribute("data-go")) { location.hash = "#/" + t.getAttribute("data-go"); return; }
-    if (t.id === "menu-btn") { $("#sidebar").classList.contains("open") ? closeDrawer() : openDrawer(); return; }
-    if (t.id === "scrim") { closeDrawer(); return; }
+    if (t.hasAttribute("data-theme-set")) { save("theme", t.getAttribute("data-theme-set")); applyTheme(); return; }
     if (t.id === "signout") { signOut(); return; }
     if (t.hasAttribute("data-connect")) { startConnect(t.getAttribute("data-connect")); return; }
-    if (t.hasAttribute("data-hb-refresh")) { loadHomeBills(true); loadSubs(); loadLoan(); return; }
+    if (t.hasAttribute("data-bill-filter")) { HB.filter = t.getAttribute("data-bill-filter") || "all"; rerenderLive(); return; }
     if (t.hasAttribute("data-loan-toggle")) { HL.open = !HL.open; rerenderLive(); return; }
     if (t.hasAttribute("data-sub-toggle")) { var sid = t.getAttribute("data-sub-toggle"); HS.open = HS.open === sid ? "" : sid; rerenderLive(); return; }
-    if (t.hasAttribute("data-hb-edit")) { HB.editing = t.getAttribute("data-hb-edit"); HB.editError = ""; route(); var f = $('[data-form="utility-bill"] input[name="balanceDue"]'); if (f) f.focus(); return; }
+    if (t.hasAttribute("data-hb-toggle")) { var bid = t.getAttribute("data-hb-toggle"); HB.open = HB.open === bid ? "" : bid; if (HB.editing && HB.editing !== HB.open) HB.editing = ""; rerenderLive(); return; }
+    if (t.hasAttribute("data-hb-edit")) { HB.editing = t.getAttribute("data-hb-edit"); HB.open = HB.editing; HB.editError = ""; route(); var f = $('[data-form="utility-bill"] input[name="balanceDue"]'); if (f) f.focus(); return; }
     if (t.hasAttribute("data-hb-cancel")) { HB.editing = ""; HB.editError = ""; route(); return; }
     if (t.hasAttribute("data-disconnect")) { disconnect(t.getAttribute("data-disconnect")); return; }
-    if (t.hasAttribute("data-wake-truck")) { toast("Waking Cybertruck…"); loadBattery(true).then(rerenderLive); return; }
     if (t.hasAttribute("data-nest-step")) { nestStep(t.getAttribute("data-id"), t.getAttribute("data-nest-step"), Number(t.getAttribute("data-dir"))); return; }
     if (t.hasAttribute("data-nest-mode")) { nestMode(t.getAttribute("data-id"), t.getAttribute("data-nest-mode")); return; }
     if (t.hasAttribute("data-cam-toggle")) { camToggle(t.getAttribute("data-cam-toggle")); return; }
     if (t.hasAttribute("data-cam-mute")) { camMute(t.getAttribute("data-cam-mute")); return; }
+    if (t.hasAttribute("data-cam-full")) { camFull(t.getAttribute("data-cam-full")); return; }
     if (t.hasAttribute("data-cam-tap")) { camTap(t.getAttribute("data-cam-tap")); return; }
-    if (t.id === "nav-reset") { save("nav.order", []); save("nav.hidden", []); route(); return; }
-    if (t.closest("#nav")) { closeDrawer(); return; }
-    if (t.hasAttribute("data-quick")) { toast(t.getAttribute("data-quick") + ": no linked integration can confirm this, so nothing was changed."); return; }
-    if (t.hasAttribute("data-scene")) { toast(t.getAttribute("data-scene") + " scene: no linked lights can confirm this, so nothing was changed."); return; }
-    if (t.hasAttribute("data-del")) {
-      var key = t.getAttribute("data-del"), id = t.getAttribute("data-id");
-      save(key, load(key, []).filter(function (x) { return x.id !== id; }));
-      route(); return;
-    }
-    if (t.hasAttribute("data-paid")) {
-      var pid = t.getAttribute("data-paid");
-      save("bills", bills().map(function (b) { if (b.id === pid) { b.paid = true; b.paidOn = todayISO(); } return b; }));
-      logActivity("bill.paid", ""); route(); return;
-    }
-    if (t.hasAttribute("data-service")) {
-      var sid = t.getAttribute("data-service");
-      save("maintenance", maint().map(function (m) {
-        if (m.id === sid) {
-          m.log = (m.log || []).concat([todayISO()]);
-          if (m.repeat > 0) { var d = new Date(m.due + "T12:00:00"); d.setDate(d.getDate() + m.repeat); m.due = d.toISOString().slice(0, 10); }
-        }
-        return m;
-      }));
-      logActivity("maintenance.serviced", ""); route(); return;
-    }
-    if (t.hasAttribute("data-file")) {
-      var list = load(t.getAttribute("data-file"), []);
-      var item = list.filter(function (x) { return x.id === t.getAttribute("data-id"); })[0];
-      if (item && item.file && /^data:(application\/pdf|image\/(png|jpeg|jpg|webp|gif|heic));/i.test(item.file.data)) {
-        var bin = atob(item.file.data.split(",")[1]);
-        var bytes = new Uint8Array(bin.length);
-        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        var url = URL.createObjectURL(new Blob([bytes], { type: item.file.type }));
-        window.open(url, "_blank", "noopener");
-      }
-      return;
-    }
-    if (t.hasAttribute("data-routine")) {
-      var rid = t.getAttribute("data-routine");
-      save("routines", load("routines", []).map(function (r) { if (r.id === rid) r.on = !r.on; return r; }));
-      route(); return;
-    }
-    if (t.hasAttribute("data-read")) {
-      save("notifications", load("notifications", []).map(function (n) { n.read = true; return n; }));
-      route(); return;
-    }
-    if (t.hasAttribute("data-move")) {
-      var mid = t.getAttribute("data-move"), dir = Number(t.getAttribute("data-dir"));
-      var order = navOrder(), idx = order.indexOf(mid), j = idx + dir;
-      if (idx >= 0 && j >= 0 && j < order.length) { order.splice(idx, 1); order.splice(j, 0, mid); save("nav.order", order); route(); }
-    }
   });
 
   window.addEventListener("hashchange", route);
-  window.addEventListener("online", renderPills);
-  window.addEventListener("offline", renderPills);
-
 
   /* ---------- Live integrations (Tesla battery + Google Nest via personal backend) ---------- */
   var API_URL = String(CFG.API_URL || "").trim();
@@ -1045,7 +874,7 @@
   var LIVE = {
     started: false, loading: false, apiError: "",
     statusKnown: false, teslaConnected: false, nestConnected: false,
-    battery: null, asleep: false, batteryAt: null, batteryError: "",
+    battery: null, charging: false, asleep: false, batteryAt: null, batteryError: "",
     nestLoaded: false, nestError: "", devices: [], busy: false
   };
 
@@ -1100,10 +929,11 @@
     if (HB.editing && $("#view").querySelector('[data-form="utility-bill"]')) return;
     var y = window.scrollY;
     var id = currentSection();
-    renderNav(); renderPills();
+    renderNav();
     $("#view").innerHTML = VIEWS[id]();
     window.scrollTo(0, y);
     camSyncAfterRender();
+    if (id === "settings") renderThemeControls();
   }
 
   async function refreshLive() {
@@ -1120,7 +950,7 @@
     LIVE.nestConnected = !!st.nestConnected;
     var jobs = [];
     if (LIVE.teslaConnected) jobs.push(loadBattery(false));
-    else { LIVE.battery = null; LIVE.batteryAt = null; }
+    else { LIVE.battery = null; LIVE.charging = false; LIVE.batteryAt = null; }
     if (LIVE.nestConnected) jobs.push(loadNest());
     else { LIVE.devices = []; LIVE.nestLoaded = false; }
     await Promise.all(jobs);
@@ -1130,16 +960,18 @@
 
   async function loadBattery(wake) {
     var r = await api("teslaBattery", wake ? { wake: true } : {});
-    if (r.ok && r.connected === false) { LIVE.teslaConnected = false; LIVE.battery = null; return; }
+    if (r.ok && r.connected === false) { LIVE.teslaConnected = false; LIVE.battery = null; LIVE.charging = false; return; }
     if (r.ok) {
       LIVE.teslaConnected = true;
       LIVE.battery = (r.battery_level === null || r.battery_level === undefined) ? null : Number(r.battery_level);
+      LIVE.charging = r.charging_state === "Charging";
       LIVE.asleep = !!r.asleep;
       LIVE.batteryAt = r.updated_at || null;
       LIVE.batteryError = "";
     } else {
       LIVE.batteryError = r.error || "network";
       if (r.battery_level !== undefined && r.battery_level !== null) LIVE.battery = Number(r.battery_level);
+      if (r.charging_state) LIVE.charging = r.charging_state === "Charging";
     }
   }
 
@@ -1156,7 +988,6 @@
     }
   }
 
-  /* OAuth start */
   function randomState() {
     var a = new Uint8Array(24);
     crypto.getRandomValues(a);
@@ -1209,58 +1040,32 @@
   async function startLive() {
     await handlePendingOauth();
     LIVE.started = true;
+    loadWeather();
     loadHomeBills(false);
+    loadSubs();
+    loadLoan();
     await refreshLive();
   }
 
   async function disconnect(provider) {
     var label = provider === "tesla" ? "Tesla" : "Google Nest";
-    if (!window.confirm("Disconnect " + label + " from HOME APP?")) return;
+    if (!window.confirm("Disconnect " + label + "?")) return;
     var r = await api(provider === "tesla" ? "disconnectTesla" : "disconnectNest");
     if (r.ok) {
-      if (provider === "tesla") { LIVE.teslaConnected = false; LIVE.battery = null; }
+      if (provider === "tesla") { LIVE.teslaConnected = false; LIVE.battery = null; LIVE.charging = false; }
       else { LIVE.nestConnected = false; LIVE.devices = []; camStopAll(); }
       toast(label + " disconnected.");
     } else toast(apiErrorText(r.error));
     rerenderLive();
   }
 
-  /* Nest helpers */
   function nestThermostats() { return LIVE.devices.filter(function (d) { return d.kind === "thermostat"; }); }
   function nestCameras() { return LIVE.devices.filter(function (d) { return d.kind === "camera"; }); }
-  function fmtF(v) { return (v === null || v === undefined || isNaN(Number(v))) ? "&mdash;" : Math.round(Number(v)) + "&deg;"; }
+  function fmtF(v) { return (v === null || v === undefined || isNaN(Number(v))) ? "\u2014" : Math.round(Number(v)) + "\u00b0"; }
   function modeLabel(m) { return { HEAT: "Heat", COOL: "Cool", HEATCOOL: "Heat \u00b7 Cool", OFF: "Off" }[m] || (m ? String(m) : "\u2014"); }
   function hvacLabel(s) { return { HEATING: "Heating", COOLING: "Cooling", OFF: "Idle" }[s] || ""; }
   function deviceTitle(d) { return d.room || d.name || "Nest"; }
 
-  function connectNestButton(label) {
-    if (!apiConfigured()) return "";
-    return '<button class="btn auto" type="button" data-connect="nest">' + esc(label || "Connect Google Nest") + "</button>";
-  }
-
-  function nestNotice() {
-    if (!apiConfigured()) return '<div class="note">The live backend is not deployed yet, so Google Nest readings are not available.</div>';
-    if (LIVE.apiError) return '<div class="note">' + esc(apiErrorText(LIVE.apiError)) + "</div>";
-    if (!LIVE.statusKnown) return '<div class="note">Checking Google Nest\u2026</div>';
-    if (!LIVE.nestConnected) return '<div class="note">Google Nest is not connected. <span class="nest-cta">' + connectNestButton() + "</span></div>";
-    if (LIVE.nestError) return '<div class="note">' + esc(apiErrorText(LIVE.nestError)) + "</div>";
-    return "";
-  }
-
-  function climateTargetText(d) {
-    var h = d.heatSetpointF, c = d.coolSetpointF;
-    var hasH = h !== null && h !== undefined && !isNaN(Number(h));
-    var hasC = c !== null && c !== undefined && !isNaN(Number(c));
-    var mode = d.mode || "";
-    if (mode === "HEAT") return hasH ? "Heat to " + fmtF(h) : "";
-    if (mode === "COOL") return hasC ? "Cool to " + fmtF(c) : "";
-    if (mode === "HEATCOOL") return hasH && hasC ? "Heat " + fmtF(h) + " \u00b7 Cool " + fmtF(c) : hasH ? "Heat to " + fmtF(h) : hasC ? "Cool to " + fmtF(c) : "";
-    // Off (or unknown mode): still show any saved target Nest reports.
-    var saved = [];
-    if (hasH) saved.push("Heat to " + fmtF(h));
-    if (hasC) saved.push("Cool to " + fmtF(c));
-    return saved.join(" \u00b7 ");
-  }
   function climateStatusText(d) {
     var mode = d.mode || "";
     if (!mode) return "";
@@ -1269,10 +1074,9 @@
     return "On \u00b7 " + modeLabel(mode) + (hv && hv !== "Idle" ? " \u00b7 " + hv : "");
   }
 
-
   /* ---------- Nest-style circular thermostat dial ---------- */
-  var DIAL_MIN = 50, DIAL_MAX = 90;          // Nest setpoint range used by the -/+ controls
-  var DIAL_START = 135, DIAL_SWEEP = 270;    // degrees, clockwise from lower-left
+  var DIAL_MIN = 50, DIAL_MAX = 90;
+  var DIAL_START = 135, DIAL_SWEEP = 270;
 
   function dialNum(v) { return v === null || v === undefined || isNaN(Number(v)) ? null : Number(v); }
   function dialDeg(v) { var n = dialNum(v); return n === null ? "\u2014" : Math.round(n) + "\u00b0"; }
@@ -1303,7 +1107,7 @@
 
   function dialStatusText(d) {
     var mode = d.mode || "";
-    if (!mode) return "Status unknown";
+    if (!mode) return "Off";
     if (mode === "OFF") return "Off";
     var hvac = d.hvacStatus || "";
     if (hvac === "HEATING") return "On \u00b7 Heating";
@@ -1314,12 +1118,12 @@
   function dialTargetText(d) {
     var mode = d.mode || "";
     var h = dialNum(d.heatSetpointF), c = dialNum(d.coolSetpointF);
-    if (mode === "HEAT") return h === null ? "" : "Set to Heat " + dialDeg(h);
-    if (mode === "COOL") return c === null ? "" : "Set to Cool " + dialDeg(c);
+    if (mode === "HEAT") return h === null ? "" : "Set To Heat " + dialDeg(h);
+    if (mode === "COOL") return c === null ? "" : "Set To Cool " + dialDeg(c);
     if (mode === "HEATCOOL") {
       if (h !== null && c !== null) return "Heat " + dialDeg(h) + " \u00b7 Cool " + dialDeg(c);
-      if (h !== null) return "Set to Heat " + dialDeg(h);
-      if (c !== null) return "Set to Cool " + dialDeg(c);
+      if (h !== null) return "Set To Heat " + dialDeg(h);
+      if (c !== null) return "Set To Cool " + dialDeg(c);
       return "";
     }
     var saved = [];
@@ -1346,13 +1150,17 @@
     }
 
     var active = "";
-    if (st !== "off" && cur !== null) {
-      var ca = dialAngle(cur);
-      var target = st === "cooling" || (mode === "COOL") ? cool : heat;
-      var ta = target !== null && mode !== "HEATCOOL" ? dialAngle(target) : null;
-      var from = DIAL_START, to = ca;
-      if (ta !== null) { from = Math.min(ca, ta); to = Math.max(ca, ta); }
-      if (to - from > 0.5) active = '<path class="dial-active" d="' + dialArc(cx, cy, 128, from, to) + '"/>';
+    var ha = heat !== null ? dialAngle(heat) : null;
+    var caSet = cool !== null ? dialAngle(cool) : null;
+    var arcStroke = st === "cooling" || mode === "COOL" ? "c" : (mode === "HEAT" || mode === "HEATCOOL" || st === "heating" ? "h" : "n");
+    if (mode === "HEATCOOL" && ha !== null && caSet !== null) {
+      active = '<path class="dial-active" stroke="url(#' + uid + arcStroke + ')" d="' + dialArc(cx, cy, 128, Math.min(ha, caSet), Math.max(ha, caSet)) + '"/>';
+    } else if (mode === "HEAT" && ha !== null) {
+      active = '<path class="dial-active" stroke="url(#' + uid + arcStroke + ')" d="' + dialArc(cx, cy, 128, DIAL_START, ha) + '"/>';
+    } else if (mode === "COOL" && caSet !== null) {
+      active = '<path class="dial-active" stroke="url(#' + uid + arcStroke + ')" d="' + dialArc(cx, cy, 128, caSet, DIAL_START + DIAL_SWEEP) + '"/>';
+    } else if (ha !== null && caSet !== null) {
+      active = '<path class="dial-active saved" stroke="url(#' + uid + 'n)" d="' + dialArc(cx, cy, 128, Math.min(ha, caSet), Math.max(ha, caSet)) + '"/>';
     }
 
     function marker(v, cls, r) {
@@ -1362,40 +1170,41 @@
       return '<circle class="' + cls + '" cx="' + p[0] + '" cy="' + p[1] + '" r="' + r + '"/>';
     }
     var marks = "";
-    if (showHeat) marks += marker(heat, "dial-set dial-set-heat", 7);
-    if (showCool) marks += marker(cool, "dial-set dial-set-cool", 7);
-    if (cur !== null) marks += marker(cur, "dial-cur", 5);
+    if (showHeat) marks += marker(heat, "dial-set dial-set-heat", 10);
+    if (showCool) marks += marker(cool, "dial-set dial-set-cool", 10);
+    if (cur !== null) marks += marker(cur, "dial-cur", 4.5);
 
     var room = deviceTitle(d);
     var status = dialStatusText(d) + (d.online === false ? " \u00b7 Offline" : "");
     var target = dialTargetText(d);
     var hum = d.humidity == null ? "" : "Humidity " + d.humidity + "%";
+    var glowStroke = st === "cooling" ? "c" : (st === "heating" ? "h" : "n");
 
     return '<svg class="dial-svg state-' + st + '" viewBox="0 0 300 300" role="img" aria-label="' +
       esc(room + ": " + status + ", currently " + dialDeg(cur) + (target ? ", " + target : "")) + '">' +
       "<defs>" +
-        '<linearGradient id="' + uid + 'b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f4f6"/><stop offset="0.25" stop-color="#9a9aa0"/><stop offset="0.5" stop-color="#e6e6ea"/><stop offset="0.75" stop-color="#7d7d84"/><stop offset="1" stop-color="#cfcfd4"/></linearGradient>' +
-        '<radialGradient id="' + uid + 'f" cx="0.5" cy="0.38" r="0.7"><stop offset="0" stop-color="#2a2a2e"/><stop offset="1" stop-color="#0b0b0d"/></radialGradient>' +
+        '<linearGradient id="' + uid + 'b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f7f7f8"/><stop offset="0.18" stop-color="#b8b8be"/><stop offset="0.36" stop-color="#ececf0"/><stop offset="0.52" stop-color="#8e8e94"/><stop offset="0.7" stop-color="#d8d8de"/><stop offset="0.86" stop-color="#9a9aa0"/><stop offset="1" stop-color="#efeff2"/></linearGradient>' +
+        '<linearGradient id="' + uid + 'g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgba(255,255,255,0.72)"/><stop offset="0.45" stop-color="rgba(255,255,255,0.08)"/><stop offset="1" stop-color="rgba(255,255,255,0.28)"/></linearGradient>' +
+        '<radialGradient id="' + uid + 'f" cx="0.5" cy="0.38" r="0.72"><stop offset="0" stop-color="#2c2c31"/><stop offset="1" stop-color="#09090b"/></radialGradient>' +
         '<linearGradient id="' + uid + 'h" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffb340"/><stop offset="1" stop-color="#ff6a00"/></linearGradient>' +
         '<linearGradient id="' + uid + 'c" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#64d2ff"/><stop offset="1" stop-color="#0a84ff"/></linearGradient>' +
+        '<linearGradient id="' + uid + 'n" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="rgba(255,255,255,0.28)"/><stop offset="1" stop-color="rgba(255,255,255,0.08)"/></linearGradient>' +
+        '<filter id="' + uid + 's" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="7"/></filter>' +
       "</defs>" +
-      '<circle class="dial-glow" cx="150" cy="150" r="140"/>' +
+      '<circle class="dial-glow" cx="150" cy="150" r="148" filter="url(#' + uid + 's)" stroke="url(#' + uid + glowStroke + ')"/>' +
       '<circle class="dial-bezel" cx="150" cy="150" r="144" fill="url(#' + uid + 'b)"/>' +
+      '<circle class="dial-glass" cx="150" cy="150" r="140" fill="none" stroke="url(#' + uid + 'g)" stroke-width="3"/>' +
       '<circle class="dial-bezel-inner" cx="150" cy="150" r="136"/>' +
       '<circle class="dial-face" cx="150" cy="150" r="134" fill="url(#' + uid + 'f)"/>' +
       '<path class="dial-track" d="' + dialArc(cx, cy, 128, DIAL_START, DIAL_START + DIAL_SWEEP) + '"/>' +
-      active.replace('class="dial-active"', 'class="dial-active" stroke="url(#' + uid + (st === "cooling" ? "c" : "h") + ')"') +
+      active +
       ticks + marks +
-      '<text class="dial-room" x="150" y="104" text-anchor="middle">' + esc(room) + "</text>" +
-      '<text class="dial-status" x="150" y="126" text-anchor="middle">' + esc(status) + "</text>" +
-      '<text class="dial-temp" x="150" y="184" text-anchor="middle">' + esc(dialDeg(cur)) + "</text>" +
-      '<text class="dial-target" x="150" y="212" text-anchor="middle">' + esc(target) + "</text>" +
-      '<text class="dial-hum" x="150" y="232" text-anchor="middle">' + esc(hum) + "</text>" +
+      '<text class="dial-temp" x="150" y="168" text-anchor="middle">' + esc(dialDeg(cur)) + "</text>" +
+      '<text class="dial-hum" x="150" y="196" text-anchor="middle">' + esc(hum) + "</text>" +
       "</svg>";
   }
 
-
-  function thermostatCard(d) {
+  function thermostatCard(d, embedded) {
     var mode = d.mode || "";
     if (mode && mode !== "OFF") save("nest.lastMode." + d.id, mode);
     var canHeat = mode === "HEAT" || mode === "HEATCOOL";
@@ -1403,17 +1212,16 @@
     var modes = (d.availableModes && d.availableModes.length ? d.availableModes : ["HEAT", "COOL", "HEATCOOL", "OFF"])
       .filter(function (m) { return ["HEAT", "COOL", "HEATCOOL", "OFF"].indexOf(m) >= 0; });
     var step = function (which, val, enabled) {
-      return '<div class="tstat-set"><div class="label">' + (which === "heat" ? "Heat to" : "Cool to") + '</div><div class="tstat-ctl">' +
+      return '<div class="tstat-set"><div class="label">' + (which === "heat" ? "Heat To" : "Cool To") + '</div><div class="tstat-ctl">' +
         '<button class="btn secondary sm" type="button" data-nest-step="' + which + '" data-id="' + esc(d.id) + '" data-dir="-1"' + (enabled && !LIVE.busy ? "" : " disabled") + ' aria-label="Lower">&minus;</button>' +
         '<span class="tstat-val">' + fmtF(val) + "</span>" +
         '<button class="btn secondary sm" type="button" data-nest-step="' + which + '" data-id="' + esc(d.id) + '" data-dir="1"' + (enabled && !LIVE.busy ? "" : " disabled") + ' aria-label="Raise">+</button>' +
         "</div></div>";
     };
     var sets = "";
-    if (canHeat) sets += step("heat", d.heatSetpointF, true);
-    if (canCool) sets += step("cool", d.coolSetpointF, true);
-    var hint = mode === "OFF" ? "Tap the dial center to turn on" : "Drag a dial knob to change the target \u00b7 tap the center to turn off";
-    return '<section class="card tstat dial-card" data-dial-id="' + esc(d.id) + '" data-mode="' + esc(mode) + '"' +
+    if (d.heatSetpointF != null) sets += step("heat", d.heatSetpointF, canHeat);
+    if (d.coolSetpointF != null) sets += step("cool", d.coolSetpointF, canCool);
+    return '<div class="dial-card' + (embedded ? "" : " card") + '" data-dial-id="' + esc(d.id) + '" data-mode="' + esc(mode) + '"' +
       ' data-heat="' + esc(d.heatSetpointF == null ? "" : d.heatSetpointF) + '" data-cool="' + esc(d.coolSetpointF == null ? "" : d.coolSetpointF) + '">' +
       '<div class="dial-wrap">' + dialSvg(d) +
         '<svg class="dial-hit" viewBox="0 0 300 300" aria-hidden="true">' +
@@ -1421,33 +1229,10 @@
           '<circle class="dial-center-hit" cx="150" cy="150" r="98" data-dial-center="' + esc(d.id) + '" role="button" aria-label="Turn thermostat on or off"/>' +
         "</svg>" +
       "</div>" +
-      (sets ? '<div class="tstat-sets dial-steps">' + sets + "</div>" : "") +
-      '<div class="chips mt12 dial-modes">' + modes.map(function (m) {
+      (sets ? '<div class="tstat-sets">' + sets + "</div>" : "") +
+      '<div class="chips dial-modes">' + modes.map(function (m) {
         return '<button class="chip' + (m === mode ? " active" : "") + '" type="button" data-nest-mode="' + m + '" data-id="' + esc(d.id) + '"' + (LIVE.busy ? " disabled" : "") + ">" + esc(modeLabel(m)) + "</button>";
-      }).join("") + "</div>" +
-      '<p class="muted small dial-hint">' + esc(hint) + "</p></section>";
-  }
-
-  function thermostatsBlock() {
-    var list = nestThermostats();
-    var notice = nestNotice();
-    if (notice) return notice;
-    if (!list.length) return '<div class="note">Google Nest is connected, but it reported no thermostats.</div>';
-    return '<div class="grid g2">' + list.map(thermostatCard).join("") + "</div>";
-  }
-
-  function cameraCard(d) {
-    var type = d.type === "DOORBELL" ? "Doorbell" : d.type === "DISPLAY" ? "Display" : "Camera";
-    return '<div class="card stat"><div class="label">' + esc(type) + '</div><div class="value cam-name">' + esc(deviceTitle(d)) + '</div><div class="desc">' +
-      (d.online === null || d.online === undefined ? "Status unknown" : d.online ? "Online" : "Offline") + "</div></div>";
-  }
-
-  function camerasBlock() {
-    var notice = nestNotice();
-    if (notice) return notice;
-    var cams = nestCameras();
-    if (!cams.length) return '<p class="empty">Google Nest is connected, but it reported no cameras or doorbells.</p>';
-    return camerasLiveBlock();
+      }).join("") + "</div></div>";
   }
 
   async function nestStep(id, which, dir) {
@@ -1491,19 +1276,9 @@
     rerenderLive();
   }
 
-  function integrationRow(provider, name, desc, connected) {
-    var right;
-    if (!apiConfigured()) right = '<span class="badge">Backend not deployed</span>';
-    else if (!LIVE.statusKnown) right = '<span class="badge">' + (LIVE.apiError ? "Unavailable" : "Checking\u2026") + "</span>";
-    else if (connected) right = '<span class="badge paid">Connected</span> <button class="btn secondary sm" type="button" data-disconnect="' + provider + '">Disconnect</button>';
-    else right = '<button class="btn sm" type="button" data-connect="' + provider + '">Connect ' + esc(name) + "</button>";
-    return '<div class="row mt"><span class="grow">' + esc(name) + '<div class="muted small">' + esc(desc) + '</div></span><span class="right">' + right + "</span></div>";
-  }
-
-
   /* ---------- Nest live cameras (WebRTC via SDM CameraLiveStream) ---------- */
-  var CAM = {};            // device id -> stream session
-  var CAM_STOPPED = {};    // device id -> user pressed Stop (no auto-restart until Play)
+  var CAM = {};
+  var CAM_STOPPED = {};
   var CAM_ICE = [{ urls: "stun:stun.l.google.com:19302" }];
 
   function camSession(id) {
@@ -1516,7 +1291,6 @@
     for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i];
     return null;
   }
-  // protocols unknown (older backend not yet redeployed) -> try WebRTC and report honestly if Nest refuses.
   function camSupportsWebRtc(d) {
     if (!d) return false;
     if (d.supportsWebRtc === true) return true;
@@ -1528,55 +1302,38 @@
   }
   function camSectionActive() {
     var id = currentSection();
-    return (id === "overview" || id === "security") && !$("#app").hidden;
+    return (id === "home" || id === "cameras") && !$("#app").hidden;
   }
   function camCardsOnPage() { return $$("[data-cam-id]").length > 0; }
 
-  function camBadge(s, d) {
-    if (camRtspOnly(d)) return ["RTSP only", ""];
-    if (d && d.online === false) return ["Offline", "overdue"];
-    switch (s.state) {
-      case "live": return ["Live", "paid"];
-      case "connecting": return ["Connecting\u2026", ""];
-      case "error": return ["Unavailable", "overdue"];
-      case "stopped": return ["Stopped", ""];
-      default: return ["Ready", ""];
-    }
-  }
-
   function camCardHtml(d) {
     var s = camSession(d.id);
-    var type = d.type === "DOORBELL" ? "Doorbell" : d.type === "DISPLAY" ? "Display" : "Camera";
-    var b = camBadge(s, d);
     var rtsp = camRtspOnly(d);
     var running = s.state === "live" || s.state === "connecting";
-    var room = d.room && d.room !== d.name ? d.room : "";
-    var sub = [type, room, d.online === false ? "Offline" : ""].filter(Boolean).join(" \u00b7 ");
     var overlay = "";
     if (rtsp) overlay = "This camera only offers an RTSP stream, which web browsers cannot play directly.";
     else if (s.msg) overlay = s.msg;
     else if (s.state === "stopped") overlay = "Stopped";
-    else if (s.state === "idle") overlay = "Tap Play to start";
-    return '<article class="card cam-card" data-cam-id="' + esc(d.id) + '">' +
+    else if (s.state === "idle") overlay = "Tap Play To Start";
+    var name = d.name || deviceTitle(d);
+    return '<article class="cam-tile" data-cam-id="' + esc(d.id) + '">' +
       '<div class="cam-screen">' +
         '<video class="cam-video" data-cam-video="' + esc(d.id) + '" autoplay playsinline muted></video>' +
-        '<span class="cam-overlay" data-cam-overlay' + (overlay && !(s.state === "live") ? "" : " hidden") + '>' + esc(overlay) + "</span>" +
-        '<button class="cam-tap" type="button" data-cam-tap="' + esc(d.id) + '"' + (s.needsTap ? "" : " hidden") + ">Tap to play</button>" +
-        '<span class="cam-live-dot" data-cam-dot' + (s.state === "live" ? "" : " hidden") + "></span>" +
-      "</div>" +
-      '<div class="cam-foot">' +
-        '<div class="cam-meta"><div class="cam-title">' + esc(d.name || deviceTitle(d)) + '</div><div class="muted small">' + esc(sub) + "</div></div>" +
-        '<span class="badge' + (b[1] ? " " + b[1] : "") + '" data-cam-badge>' + esc(b[0]) + "</span>" +
-      "</div>" +
-      '<div class="cam-actions">' +
-        '<button class="btn secondary sm" type="button" data-cam-toggle="' + esc(d.id) + '"' + (rtsp ? " disabled" : "") + ">" + (running ? "Stop" : "Play") + "</button>" +
-        '<button class="btn secondary sm" type="button" data-cam-mute="' + esc(d.id) + '"' + (rtsp ? " disabled" : "") + ">" + (s.muted ? "Unmute" : "Mute") + "</button>" +
+        '<span class="cam-overlay" data-cam-overlay' + (overlay && !(s.state === "live") ? "" : " hidden") + ">" + esc(overlay) + "</span>" +
+        '<button class="cam-tap" type="button" data-cam-tap="' + esc(d.id) + '"' + (s.needsTap ? "" : " hidden") + ">Tap To Play</button>" +
+        '<span class="cam-live" data-cam-dot' + (s.state === "live" ? "" : " hidden") + '><i></i>Live</span>' +
+        '<span class="cam-name-pill">' + esc(name) + "</span>" +
+        '<span class="cam-glass-actions">' +
+          '<button class="cam-icon-btn" type="button" data-cam-toggle="' + esc(d.id) + '"' + (rtsp ? " disabled" : "") + ' aria-label="' + (running ? "Stop" : "Play") + '">' + (running ? ICONS.stop : ICONS.play) + "</button>" +
+          '<button class="cam-icon-btn" type="button" data-cam-mute="' + esc(d.id) + '"' + (rtsp ? " disabled" : "") + ' aria-label="' + (s.muted ? "Unmute" : "Mute") + '">' + (s.muted ? ICONS.mute : ICONS.unmute) + "</button>" +
+          '<button class="cam-icon-btn" type="button" data-cam-full="' + esc(d.id) + '" aria-label="Fullscreen">' + ICONS.full + "</button>" +
+        "</span>" +
       "</div></article>";
   }
 
   function camerasLiveBlock() {
     var cams = nestCameras();
-    return '<div class="grid ' + (cams.length === 1 ? "g1" : "g2") + ' cam-grid">' + cams.map(camCardHtml).join("") + "</div>";
+    return '<div class="cam-wall' + (cams.length === 1 ? " one" : "") + '">' + cams.map(camCardHtml).join("") + "</div>";
   }
 
   function camUpdateUi(id) {
@@ -1584,19 +1341,18 @@
     $$("[data-cam-id]").forEach(function (card) {
       if (card.getAttribute("data-cam-id") !== id) return;
       var s = camSession(id);
-      var b = camBadge(s, d);
-      var badge = $("[data-cam-badge]", card);
-      if (badge) { badge.textContent = b[0]; badge.className = "badge" + (b[1] ? " " + b[1] : ""); }
       var running = s.state === "live" || s.state === "connecting";
-      var tg = $("[data-cam-toggle]", card); if (tg) tg.textContent = running ? "Stop" : "Play";
-      var mu = $("[data-cam-mute]", card); if (mu) mu.textContent = s.muted ? "Unmute" : "Mute";
+      var tg = $("[data-cam-toggle]", card);
+      if (tg) { tg.innerHTML = running ? ICONS.stop : ICONS.play; tg.setAttribute("aria-label", running ? "Stop" : "Play"); }
+      var mu = $("[data-cam-mute]", card);
+      if (mu) { mu.innerHTML = s.muted ? ICONS.mute : ICONS.unmute; mu.setAttribute("aria-label", s.muted ? "Unmute" : "Mute"); }
       var ov = $("[data-cam-overlay]", card);
       if (ov) {
         var txt = "";
         if (camRtspOnly(d)) txt = "This camera only offers an RTSP stream, which web browsers cannot play directly.";
         else if (s.msg) txt = s.msg;
         else if (s.state === "stopped") txt = "Stopped";
-        else if (s.state === "idle") txt = "Tap Play to start";
+        else if (s.state === "idle") txt = "Tap Play To Start";
         else if (s.state === "connecting") txt = "Connecting\u2026";
         ov.textContent = txt;
         ov.hidden = !txt || (s.state === "live" && s.hasVideo);
@@ -1638,8 +1394,8 @@
   function camErrorText(r) {
     if (r && r.error === "unknown_action") return "Live streaming needs the updated backend to be deployed.";
     if (r && r.error === "nest_reauth_required") return "Google Nest needs to be reconnected.";
-    if (r && r.detail === "FAILED_PRECONDITION") return "Nest says this camera is not available for streaming right now (it may be offline or turned off).";
-    if (r && r.detail === "PERMISSION_DENIED") return "Nest denied camera access. Check the camera permissions granted to HOME APP in Google's partner connections.";
+    if (r && r.detail === "FAILED_PRECONDITION") return "Nest says this camera is not available for streaming right now.";
+    if (r && r.detail === "PERMISSION_DENIED") return "Nest denied camera access.";
     return "Could not start the live feed" + (r && r.detail ? " (" + r.detail + ")" : "") + ".";
   }
 
@@ -1648,7 +1404,7 @@
     if (!d || camRtspOnly(d)) { camUpdateUi(id); return; }
     var s = camSession(id);
     if (s.state === "connecting" || s.state === "live") return;
-    if (!window.RTCPeerConnection) { s.state = "error"; s.msg = "This browser does not support live video (WebRTC)."; camUpdateUi(id); return; }
+    if (!window.RTCPeerConnection) { s.state = "error"; s.msg = "This browser does not support live video."; camUpdateUi(id); return; }
     var gen = ++s.gen;
     s.state = "connecting"; s.msg = ""; s.needsTap = false; s.hasVideo = false;
     camUpdateUi(id);
@@ -1676,7 +1432,6 @@
         camUpdateUi(id);
       }
     };
-    // SDM requires the offer in this exact order: audio (recvonly), video (recvonly), then a data channel.
     pc.addTransceiver("audio", { direction: "recvonly" });
     pc.addTransceiver("video", { direction: "recvonly" });
     pc.createDataChannel("dataSendChannel");
@@ -1733,7 +1488,6 @@
       camScheduleExtend(id, gen, false);
       return;
     }
-    // Battery doorbells can't extend a WebRTC session: restart it with a fresh offer instead.
     var exp = s.expiresAt ? Date.parse(s.expiresAt) : NaN;
     if (!isNaN(exp) && exp - Date.now() < 20 * 1000 || r.detail === "FAILED_PRECONDITION") {
       camStop(id, { keepState: true });
@@ -1788,7 +1542,6 @@
     });
   }
 
-  // Called after every view render (route / rerenderLive): re-attach streams and auto-start on Overview/Security.
   function camSyncAfterRender() {
     if (!camSectionActive() || !camCardsOnPage()) {
       camStopAll();
@@ -1820,16 +1573,20 @@
     $$("video[data-cam-video]").forEach(function (v) { if (v.getAttribute("data-cam-video") === id) camPlayVideo(id, v); });
     s.needsTap = false; camUpdateUi(id);
   }
+  function camFull(id) {
+    var card = document.querySelector('[data-cam-id="' + String(id).replace(/"/g, "") + '"] .cam-screen');
+    if (!card) return;
+    var req = card.requestFullscreen || card.webkitRequestFullscreen;
+    if (req) req.call(card);
+  }
 
   window.addEventListener("pagehide", function () { camStopAll({ unload: true }); });
   document.addEventListener("visibilitychange", function () {
-    // Stop streams while the app is in the background to save camera battery/bandwidth; resume on return.
     if (document.hidden) camStopAll();
     else if (camSectionActive()) { Object.keys(CAM).forEach(function (id) { if (CAM[id].state === "stopped" && !CAM_STOPPED[id]) CAM[id].state = "idle"; }); camSyncAfterRender(); }
   });
 
-
-  /* ---------- Dial interaction: drag ring knobs, tap center to toggle On/Off ---------- */
+  /* ---------- Dial interaction ---------- */
   var DIAL_DRAG = null;
 
   function dialCardOf(el) { return el && el.closest ? el.closest("[data-dial-id]") : null; }
@@ -1841,10 +1598,9 @@
     return { angle: a < 0 ? a + 360 : a, dist: Math.sqrt(x * x + y * y) };
   }
   function dialAngleToTemp(a) {
-    // Map angle onto the 270-degree sweep starting at 135deg.
     var rel = a - DIAL_START;
     if (rel < 0) rel += 360;
-    if (rel > DIAL_SWEEP) rel = (rel - DIAL_SWEEP) < (360 - rel) ? DIAL_SWEEP : 0; // in the bottom gap: snap to nearest end
+    if (rel > DIAL_SWEEP) rel = (rel - DIAL_SWEEP) < (360 - rel) ? DIAL_SWEEP : 0;
     return Math.round(DIAL_MIN + (rel / DIAL_SWEEP) * (DIAL_MAX - DIAL_MIN));
   }
   function dialAngleDiff(a, b) { var d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; }
@@ -1860,7 +1616,7 @@
       if (cool === null) return "heat";
       return dialAngleDiff(angle, dialAngle(heat)) <= dialAngleDiff(angle, dialAngle(cool)) ? "heat" : "cool";
     }
-    return null; // Off: ring drag does nothing
+    return null;
   }
 
   function dialPreview(card, which, temp) {
@@ -1875,14 +1631,14 @@
     var t = $(".dial-target", svg);
     if (t) {
       var mode = card.getAttribute("data-mode");
-      if (mode === "HEAT") t.textContent = "Set to Heat " + temp + "\u00b0";
-      else if (mode === "COOL") t.textContent = "Set to Cool " + temp + "\u00b0";
+      if (mode === "HEAT") t.textContent = "Set To Heat " + temp + "\u00b0";
+      else if (mode === "COOL") t.textContent = "Set To Cool " + temp + "\u00b0";
       else if (mode === "HEATCOOL") t.textContent = "Heat " + (heat === null ? "\u2014" : Math.round(heat) + "\u00b0") + " \u00b7 Cool " + (cool === null ? "\u2014" : Math.round(cool) + "\u00b0");
     }
     var vals = $$(".tstat-set", card);
     vals.forEach(function (s) {
       var lbl = $(".label", s), v = $(".tstat-val", s);
-      if (lbl && v && ((which === "heat" && lbl.textContent === "Heat to") || (which === "cool" && lbl.textContent === "Cool to"))) v.textContent = temp + "\u00b0";
+      if (lbl && v && ((which === "heat" && lbl.textContent === "Heat To") || (which === "cool" && lbl.textContent === "Cool To"))) v.textContent = temp + "\u00b0";
     });
   }
 
@@ -1935,7 +1691,6 @@
   document.addEventListener("pointerup", function (ev) { dialEndDrag(ev, true); });
   document.addEventListener("pointercancel", function (ev) { dialEndDrag(ev, false); });
 
-  // Center tap toggles Off <-> last active mode. Ring drags never reach this (different hit circle).
   var DIAL_TAP = null;
   document.addEventListener("pointerdown", function (ev) {
     var c = ev.target.closest && ev.target.closest("[data-dial-center]");
@@ -1986,7 +1741,6 @@
     await sendNest(payload);
   }
 
-  /* ---------- Boot ---------- */
   (async function boot() {
     var s = readSession();
     if (s && CLIENT_ID) {
