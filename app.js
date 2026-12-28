@@ -383,13 +383,14 @@
   }
 
   /* ---------- Weather (Open-Meteo, city-level only) ---------- */
-  var WX = { temp: null, code: null, aqi: null, loaded: false };
+  var WX = { temp: null, code: null, isDay: null, aqi: null, loaded: false };
   var WX_LAT = "34.1064", WX_LON = "-117.3703";
 
-  function skyLabel(code) {
+  function skyLabel(code, isDay) {
     var n = Number(code);
-    if (n === 0) return "Sunny";
-    if (n === 1) return "Mostly Sunny";
+    var night = isDay === 0;
+    if (n === 0) return night ? "Clear" : "Sunny";
+    if (n === 1) return night ? "Mostly Clear" : "Mostly Sunny";
     if (n === 2) return "Partly Cloudy";
     if (n === 3) return "Cloudy";
     if (n === 45 || n === 48) return "Fog";
@@ -413,7 +414,7 @@
   }
   async function loadWeather() {
     try {
-      var weatherUrl = "https://api.open-meteo.com/v1/forecast?latitude=" + WX_LAT + "&longitude=" + WX_LON + "&current=temperature_2m,weather_code&temperature_unit=fahrenheit&timezone=America%2FLos_Angeles";
+      var weatherUrl = "https://api.open-meteo.com/v1/forecast?latitude=" + WX_LAT + "&longitude=" + WX_LON + "&current=temperature_2m,weather_code,is_day&temperature_unit=fahrenheit&timezone=America%2FLos_Angeles";
       var aqiUrl = "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=" + WX_LAT + "&longitude=" + WX_LON + "&current=us_aqi";
       var pair = await Promise.all([
         fetch(weatherUrl, { cache: "no-store" }).then(function (r) { return r.json(); }),
@@ -423,6 +424,7 @@
       var air = pair[1] && pair[1].current ? pair[1].current : {};
       WX.temp = cur.temperature_2m == null ? null : Number(cur.temperature_2m);
       WX.code = cur.weather_code;
+      WX.isDay = cur.is_day == null ? null : Number(cur.is_day);
       WX.aqi = air.us_aqi == null ? null : Number(air.us_aqi);
       WX.loaded = true;
     } catch (e) {
@@ -432,7 +434,7 @@
   }
   function weatherTiles() {
     var temp = WX.temp == null || isNaN(WX.temp) ? "\u2014" : Math.round(WX.temp) + "\u00b0";
-    var sky = WX.code == null ? (WX.loaded ? "Unavailable" : "Updating") : skyLabel(WX.code);
+    var sky = WX.code == null ? (WX.loaded ? "Unavailable" : "Updating") : skyLabel(WX.code, WX.isDay);
     var aqi = WX.aqi == null || isNaN(WX.aqi) ? "\u2014" : String(Math.round(WX.aqi));
     var aq = WX.aqi == null ? (WX.loaded ? "Unavailable" : "Updating") : aqiLabel(WX.aqi);
     return '<div class="vital-row">' +
