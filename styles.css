@@ -600,28 +600,30 @@ html[data-theme="dark"] .energy-track .tick { background: rgba(255, 255, 255, 0.
 
 /* ---------- Nest dial ---------- */
 .dial-card { display: flex; flex-direction: column; align-items: center; }
-.dial-wrap { position: relative; width: min(100%, 248px); aspect-ratio: 1 / 1; margin: 0 auto; }
+.dial-wrap { position: relative; width: min(100%, 248px); aspect-ratio: 1 / 1; margin: 0 auto; overflow: visible; }
 .climate-page .dial-wrap { width: min(100%, 312px); }
-.dial-svg, .dial-hit { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.dial-svg, .dial-hit { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: visible; }
 .dial-hit { z-index: 2; }
 .dial-ring-hit { fill: none; stroke: transparent; stroke-width: 44; pointer-events: stroke; touch-action: none; cursor: grab; }
 .dial-center-hit { fill: transparent; pointer-events: all; cursor: pointer; touch-action: manipulation; }
 .dial-card.dial-dragging .dial-ring-hit { cursor: grabbing; }
 .dial-bezel-inner { fill: #1c1c1f; }
 .dial-track { fill: none; stroke: rgba(255, 255, 255, 0.14); stroke-width: 7; stroke-linecap: round; }
-.dial-active { fill: none; stroke-width: 8; stroke-linecap: round; filter: drop-shadow(0 0 6px rgba(255, 180, 80, 0.55)); }
-.state-cooling .dial-active { filter: drop-shadow(0 0 6px rgba(80, 180, 255, 0.55)); }
-.state-off .dial-active, .state-idle .dial-active { filter: drop-shadow(0 0 5px rgba(255, 255, 255, 0.28)); }
+.dial-active { fill: none; stroke-width: 8; stroke-linecap: round; filter: drop-shadow(0 0 4px rgba(255, 176, 90, 0.36)); }
+.state-cooling .dial-active { filter: drop-shadow(0 0 4px rgba(126, 206, 255, 0.38)); }
+.state-off .dial-active, .state-idle .dial-active { filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.22)); }
 .dial-tick { stroke: rgba(255, 255, 255, 0.28); stroke-width: 1.4; }
 .dial-tick.major { stroke: rgba(255, 255, 255, 0.55); stroke-width: 2; }
-.dial-glow { fill: none; stroke-width: 18; opacity: 0.95; }
-.state-heating .dial-glow, .state-idle .dial-glow { opacity: 1; }
-.state-off .dial-glow { opacity: 0.55; }
+.dial-glow { opacity: 1; }
+.state-heating .dial-glow { opacity: 0.9; }
+.state-cooling .dial-glow { opacity: 0.86; }
+.state-idle .dial-glow { opacity: 0.34; }
+.state-off .dial-glow { opacity: 0.2; }
 .dial-glass { opacity: 0.9; }
 .dial-active.saved { opacity: 0.45; }
 .dial-set { stroke: #fff; stroke-width: 2.5; }
-.dial-set-heat { fill: #ff8a1f; }
-.dial-set-cool { fill: #2f9bff; }
+.dial-set-heat { fill: #ffa64d; }
+.dial-set-cool { fill: #7dceff; }
 .dial-set.dragging { stroke-width: 4; }
 .dial-cur { fill: #ffffff; stroke: rgba(0, 0, 0, 0.35); stroke-width: 1.5; }
 .dial-svg text { font-family: var(--font); fill: #f5f5f7; }

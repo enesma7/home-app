@@ -1296,12 +1296,14 @@
         '<linearGradient id="' + uid + 'b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F3DFAC"/><stop offset="0.18" stop-color="#C69B46"/><stop offset="0.36" stop-color="#E5C57B"/><stop offset="0.52" stop-color="#9E7428"/><stop offset="0.7" stop-color="#E5C57B"/><stop offset="0.86" stop-color="#C69B46"/><stop offset="1" stop-color="#F3DFAC"/></linearGradient>' +
         '<linearGradient id="' + uid + 'g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgba(255,255,255,0.72)"/><stop offset="0.45" stop-color="rgba(255,255,255,0.08)"/><stop offset="1" stop-color="rgba(255,255,255,0.28)"/></linearGradient>' +
         '<radialGradient id="' + uid + 'f" cx="0.5" cy="0.38" r="0.72"><stop offset="0" stop-color="#2c2c31"/><stop offset="1" stop-color="#09090b"/></radialGradient>' +
-        '<linearGradient id="' + uid + 'h" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffb340"/><stop offset="1" stop-color="#ff6a00"/></linearGradient>' +
-        '<linearGradient id="' + uid + 'c" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#64d2ff"/><stop offset="1" stop-color="#0a84ff"/></linearGradient>' +
+        '<linearGradient id="' + uid + 'h" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffc98a"/><stop offset="1" stop-color="#ffa24a"/></linearGradient>' +
+        '<linearGradient id="' + uid + 'c" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#b7ecff"/><stop offset="1" stop-color="#6ec4ff"/></linearGradient>' +
         '<linearGradient id="' + uid + 'n" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="rgba(255,255,255,0.28)"/><stop offset="1" stop-color="rgba(255,255,255,0.08)"/></linearGradient>' +
-        '<filter id="' + uid + 's" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="7"/></filter>' +
+        '<radialGradient id="' + uid + 'gh" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#ffc48a" stop-opacity="0"/><stop offset="0.84" stop-color="#ffc48a" stop-opacity="0"/><stop offset="0.9" stop-color="#ffb56a" stop-opacity="0.5"/><stop offset="1" stop-color="#ffb56a" stop-opacity="0"/></radialGradient>' +
+        '<radialGradient id="' + uid + 'gc" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#b7ecff" stop-opacity="0"/><stop offset="0.84" stop-color="#b7ecff" stop-opacity="0"/><stop offset="0.9" stop-color="#8ad8ff" stop-opacity="0.42"/><stop offset="1" stop-color="#8ad8ff" stop-opacity="0"/></radialGradient>' +
+        '<radialGradient id="' + uid + 'gn" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.84" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.9" stop-color="#ffffff" stop-opacity="0.16"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>' +
       "</defs>" +
-      '<circle class="dial-glow" cx="150" cy="150" r="148" filter="url(#' + uid + 's)" stroke="url(#' + uid + glowStroke + ')"/>' +
+      '<circle class="dial-glow" cx="150" cy="150" r="168" fill="url(#' + uid + 'g' + glowStroke + ')"/>' +
       '<circle class="dial-bezel" cx="150" cy="150" r="144" fill="url(#' + uid + 'b)"/>' +
       '<circle class="dial-glass" cx="150" cy="150" r="140" fill="none" stroke="url(#' + uid + 'g)" stroke-width="3"/>' +
       '<circle class="dial-bezel-inner" cx="150" cy="150" r="136"/>' +
