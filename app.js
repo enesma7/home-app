@@ -1288,8 +1288,6 @@
     var status = dialStatusText(d) + (d.online === false ? " \u00b7 Offline" : "");
     var target = dialTargetText(d);
     var hum = d.humidity == null ? "" : "Humidity " + d.humidity + "%";
-    var glowStroke = st === "cooling" ? "c" : (st === "heating" ? "h" : "n");
-
     return '<svg class="dial-svg state-' + st + '" viewBox="0 0 300 300" role="img" aria-label="' +
       esc(room + ": " + status + ", currently " + dialDeg(cur) + (target ? ", " + target : "")) + '">' +
       "<defs>" +
@@ -1299,11 +1297,7 @@
         '<linearGradient id="' + uid + 'h" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffc98a"/><stop offset="1" stop-color="#ffa24a"/></linearGradient>' +
         '<linearGradient id="' + uid + 'c" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#b7ecff"/><stop offset="1" stop-color="#6ec4ff"/></linearGradient>' +
         '<linearGradient id="' + uid + 'n" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="rgba(255,255,255,0.28)"/><stop offset="1" stop-color="rgba(255,255,255,0.08)"/></linearGradient>' +
-        '<radialGradient id="' + uid + 'gh" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#ffc48a" stop-opacity="0"/><stop offset="0.84" stop-color="#ffc48a" stop-opacity="0"/><stop offset="0.9" stop-color="#ffb56a" stop-opacity="0.5"/><stop offset="1" stop-color="#ffb56a" stop-opacity="0"/></radialGradient>' +
-        '<radialGradient id="' + uid + 'gc" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#b7ecff" stop-opacity="0"/><stop offset="0.84" stop-color="#b7ecff" stop-opacity="0"/><stop offset="0.9" stop-color="#8ad8ff" stop-opacity="0.42"/><stop offset="1" stop-color="#8ad8ff" stop-opacity="0"/></radialGradient>' +
-        '<radialGradient id="' + uid + 'gn" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.84" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.9" stop-color="#ffffff" stop-opacity="0.16"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>' +
       "</defs>" +
-      '<circle class="dial-glow" cx="150" cy="150" r="168" fill="url(#' + uid + 'g' + glowStroke + ')"/>' +
       '<circle class="dial-bezel" cx="150" cy="150" r="144" fill="url(#' + uid + 'b)"/>' +
       '<circle class="dial-glass" cx="150" cy="150" r="140" fill="none" stroke="url(#' + uid + 'g)" stroke-width="3"/>' +
       '<circle class="dial-bezel-inner" cx="150" cy="150" r="136"/>' +
@@ -1335,7 +1329,7 @@
     if (d.coolSetpointF != null) sets += step("cool", d.coolSetpointF, canCool);
     return '<div class="dial-card' + (embedded ? "" : " card") + '" data-dial-id="' + esc(d.id) + '" data-mode="' + esc(mode) + '"' +
       ' data-heat="' + esc(d.heatSetpointF == null ? "" : d.heatSetpointF) + '" data-cool="' + esc(d.coolSetpointF == null ? "" : d.coolSetpointF) + '">' +
-      '<div class="dial-wrap">' + dialSvg(d) +
+      '<div class="dial-wrap state-' + dialState(d) + '">' + dialSvg(d) +
         '<svg class="dial-hit" viewBox="0 0 300 300" aria-hidden="true">' +
           '<circle class="dial-ring-hit" cx="150" cy="150" r="128" data-dial-ring="' + esc(d.id) + '"/>' +
           '<circle class="dial-center-hit" cx="150" cy="150" r="98" data-dial-center="' + esc(d.id) + '" role="button" aria-label="Turn thermostat on or off"/>' +

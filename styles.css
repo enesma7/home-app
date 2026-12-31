@@ -600,9 +600,105 @@ html[data-theme="dark"] .energy-track .tick { background: rgba(255, 255, 255, 0.
 
 /* ---------- Nest dial ---------- */
 .dial-card { display: flex; flex-direction: column; align-items: center; }
-.dial-wrap { position: relative; width: min(100%, 248px); aspect-ratio: 1 / 1; margin: 0 auto; overflow: visible; }
-.climate-page .dial-wrap { width: min(100%, 312px); }
-.dial-svg, .dial-hit { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: visible; }
+.dial-wrap { position: relative; width: min(100%, 264px); aspect-ratio: 1 / 1; margin: 8px auto 10px; overflow: hidden; border-radius: 50%; }
+.climate-page .dial-wrap { width: min(100%, 328px); }
+.dial-wrap::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 0;
+  background: radial-gradient(circle closest-side,
+    transparent 0 89.6%,
+    rgba(255, 255, 255, 0.18) 90.2%,
+    rgba(255, 255, 255, 0.1) 93.2%,
+    rgba(255, 255, 255, 0.04) 96.4%,
+    transparent 100%);
+}
+.dial-wrap.state-heating::before {
+  background: radial-gradient(circle closest-side,
+    transparent 0 89.6%,
+    rgba(255, 168, 78, 0.7) 90.2%,
+    rgba(255, 178, 96, 0.42) 93%,
+    rgba(255, 188, 116, 0.2) 96.2%,
+    rgba(255, 198, 136, 0.07) 98.4%,
+    transparent 100%);
+}
+.dial-wrap.state-cooling::before {
+  background: radial-gradient(circle closest-side,
+    transparent 0 89.6%,
+    rgba(96, 188, 255, 0.66) 90.2%,
+    rgba(118, 198, 255, 0.38) 93%,
+    rgba(142, 210, 255, 0.18) 96.2%,
+    rgba(164, 220, 255, 0.06) 98.4%,
+    transparent 100%);
+}
+.climate-page .dial-wrap::before {
+  background: radial-gradient(circle closest-side,
+    transparent 0 90.7%,
+    rgba(255, 255, 255, 0.18) 91.3%,
+    rgba(255, 255, 255, 0.1) 94%,
+    rgba(255, 255, 255, 0.04) 96.8%,
+    transparent 100%);
+}
+.climate-page .dial-wrap.state-heating::before {
+  background: radial-gradient(circle closest-side,
+    transparent 0 90.7%,
+    rgba(255, 168, 78, 0.7) 91.3%,
+    rgba(255, 178, 96, 0.42) 93.8%,
+    rgba(255, 188, 116, 0.2) 96.6%,
+    rgba(255, 198, 136, 0.07) 98.5%,
+    transparent 100%);
+}
+.climate-page .dial-wrap.state-cooling::before {
+  background: radial-gradient(circle closest-side,
+    transparent 0 90.7%,
+    rgba(96, 188, 255, 0.66) 91.3%,
+    rgba(118, 198, 255, 0.38) 93.8%,
+    rgba(142, 210, 255, 0.18) 96.6%,
+    rgba(164, 220, 255, 0.06) 98.5%,
+    transparent 100%);
+}
+.dial-wrap.state-idle::before { opacity: 0.55; }
+.dial-wrap.state-off::before { opacity: 0.28; }
+html[data-theme="dark"] .dial-wrap.state-heating::before {
+  background: radial-gradient(circle closest-side,
+    transparent 0 89.6%,
+    rgba(255, 196, 128, 0.82) 90.2%,
+    rgba(255, 186, 110, 0.5) 93%,
+    rgba(255, 178, 102, 0.24) 96.2%,
+    rgba(255, 174, 98, 0.08) 98.4%,
+    transparent 100%);
+}
+html[data-theme="dark"] .dial-wrap.state-cooling::before {
+  background: radial-gradient(circle closest-side,
+    transparent 0 89.6%,
+    rgba(150, 216, 255, 0.8) 90.2%,
+    rgba(132, 208, 255, 0.48) 93%,
+    rgba(122, 202, 255, 0.22) 96.2%,
+    rgba(118, 198, 255, 0.07) 98.4%,
+    transparent 100%);
+}
+html[data-theme="dark"] .climate-page .dial-wrap.state-heating::before {
+  background: radial-gradient(circle closest-side,
+    transparent 0 90.7%,
+    rgba(255, 196, 128, 0.82) 91.3%,
+    rgba(255, 186, 110, 0.5) 93.8%,
+    rgba(255, 178, 102, 0.24) 96.6%,
+    rgba(255, 174, 98, 0.08) 98.5%,
+    transparent 100%);
+}
+html[data-theme="dark"] .climate-page .dial-wrap.state-cooling::before {
+  background: radial-gradient(circle closest-side,
+    transparent 0 90.7%,
+    rgba(150, 216, 255, 0.8) 91.3%,
+    rgba(132, 208, 255, 0.48) 93.8%,
+    rgba(122, 202, 255, 0.22) 96.6%,
+    rgba(118, 198, 255, 0.07) 98.5%,
+    transparent 100%);
+}
+.dial-svg, .dial-hit { position: absolute; inset: 8px; width: auto; height: auto; display: block; z-index: 1; }
 .dial-hit { z-index: 2; }
 .dial-ring-hit { fill: none; stroke: transparent; stroke-width: 44; pointer-events: stroke; touch-action: none; cursor: grab; }
 .dial-center-hit { fill: transparent; pointer-events: all; cursor: pointer; touch-action: manipulation; }
@@ -614,11 +710,6 @@ html[data-theme="dark"] .energy-track .tick { background: rgba(255, 255, 255, 0.
 .state-off .dial-active, .state-idle .dial-active { filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.22)); }
 .dial-tick { stroke: rgba(255, 255, 255, 0.28); stroke-width: 1.4; }
 .dial-tick.major { stroke: rgba(255, 255, 255, 0.55); stroke-width: 2; }
-.dial-glow { opacity: 1; }
-.state-heating .dial-glow { opacity: 0.9; }
-.state-cooling .dial-glow { opacity: 0.86; }
-.state-idle .dial-glow { opacity: 0.34; }
-.state-off .dial-glow { opacity: 0.2; }
 .dial-glass { opacity: 0.9; }
 .dial-active.saved { opacity: 0.45; }
 .dial-set { stroke: #fff; stroke-width: 2.5; }
@@ -629,7 +720,7 @@ html[data-theme="dark"] .energy-track .tick { background: rgba(255, 255, 255, 0.
 .dial-svg text { font-family: var(--font); fill: #f5f5f7; }
 .dial-temp { font-size: 64px; font-weight: 700; letter-spacing: -0.045em; }
 .dial-hum { font-size: 12px; fill: #8e8e93; }
-.tstat-sets { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 4px; justify-content: center; }
+.tstat-sets { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 8px; justify-content: center; }
 .tstat-set .label { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
 .tstat-ctl { display: flex; align-items: center; gap: 10px; }
 .tstat-val { font-size: 22px; font-weight: 700; min-width: 52px; text-align: center; }
